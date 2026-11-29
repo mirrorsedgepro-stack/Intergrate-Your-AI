@@ -5,12 +5,6 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
-
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   test:
     strategy:
@@ -22,55 +16,54 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust toolchain
-        shell: bash
-        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable && rustc --version
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
-      # tmux lets the SSH end-to-end tests cover persistent sessions (they skip that part where it is missing).
-      - name: tmux (Linux)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq tmux
-      - run: cargo test --locked
-      - name: Clippy
-        run: cargo clippy --locked --all-targets
+          node-version: 22
+          cache: npm
+      # Install scripts are skipped: the tests need no Electron binary or native builds.
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - name: Syntax check
+        shell: bash
+        run: for f in main.js preload.js lib/*.js renderer/app.js; do node --check "$f"; done
       - name: Shell script syntax
         shell: bash
-        run: bash -n scripts/linux-bootstrap.sh && bash -n scripts/setup-ssh-key.sh && bash -n scripts/package-macos.sh
+        run: bash -n scripts/linux-bootstrap.sh && bash -n scripts/setup-ssh-key.sh
 
-  # Build the installers the Release workflow would publish, so packaging problems show up on the pull request.
+  # Build the installers as a release would (unsigned, nothing published), so a pull request can be tried before it is
+  # merged: download the artifact from the run's page.
   package:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: windows-latest
+            args: --win
+          - os: macos-latest
+            args: --mac
+          - os: ubuntu-latest
+            args: --linux --x64
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Rust toolchain
-        shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: cargo-release-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: cargo-release-${{ runner.os }}-${{ runner.arch }}-
-      - name: Build installer
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build installers
         shell: bash
-        run: scripts/package.sh
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder ${{ matrix.args }} --publish never
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installer-${{ runner.os }}
-          path: dist/*
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/*.deb
+          if-no-files-found: error
           retention-days: 7
