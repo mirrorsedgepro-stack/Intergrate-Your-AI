@@ -139,7 +139,7 @@ jobs:
     env:
       CARGO_TERM_COLOR: always
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Rust toolchain
@@ -157,7 +157,7 @@ jobs:
         run: |
           printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/android.jks"
           echo "ANDROID_KEYSTORE=$RUNNER_TEMP/android.jks" >> "$GITHUB_ENV"
-      - name: Build the APK
+      - name: Build the APK and the app bundle
         env:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
@@ -171,6 +171,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
         run: gh release upload "$TAG" dist/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+      # The app bundle exists in dist/ only when it was signed with the project's key.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-bundle
+          path: dist/*.aab
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Microsoft Defender gate (blocking) and ClamAV (reported), then publish: see verify-and-publish.yml.
   verify:
@@ -179,3 +186,38 @@ jobs:
     with:
       tag: ${{ needs.version.outputs.tag }}
     secrets: inherit
+
+  # Google Play: once the release is published, send the app bundle to a Play testing track (repository variable
+  # PLAY_TRACK, "internal" unless set). Runs only when the PLAY_SERVICE_ACCOUNT_JSON secret exists and the bundle was
+  # signed with the project's key (README: Google Play). Never promotes to production by itself unless PLAY_TRACK says so.
+  play:
+    needs: [version, android, verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - id: have
+        env:
+          KEY: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          if [ -n "$KEY" ]; then echo "go=1" >> "$GITHUB_OUTPUT"; else echo "No PLAY_SERVICE_ACCOUNT_JSON secret: not uploading to Google Play"; fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.have.outputs.go == '1'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.have.outputs.go == '1'
+        continue-on-error: true
+        with:
+          name: android-bundle
+          path: dist
+      - name: Upload to Google Play
+        if: steps.have.outputs.go == '1'
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          TRACK: ${{ vars.PLAY_TRACK || 'internal' }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          aab="$(ls dist/*.aab 2>/dev/null | head -n1)"
+          [ -n "$aab" ] || { echo "::warning::No signed app bundle (the ANDROID_KEYSTORE_* secrets are not set): nothing sent to Google Play"; exit 0; }
+          scripts/play-upload.py --aab "$aab" --track "$TRACK" --notes "Nexus ${TAG#v}. Release notes: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"

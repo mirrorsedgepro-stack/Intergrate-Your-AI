@@ -9,6 +9,8 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- Settings, SSH keys and the Tailscale credential stay on the device: no cloud backup, no device transfer. -->
+    <!-- enableOnBackInvokedCallback=false: Back still arrives as a key press (Android 16 would otherwise handle it
+         itself), because the app gives it a meaning: close what is open, or show the machine list. -->
     <application
         android:label="Nexus"
         android:icon="@mipmap/ic_launcher"
@@ -17,6 +19,7 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:extractNativeLibs="true"
+        android:enableOnBackInvokedCallback="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <!-- configChanges: rotation, a keyboard appearing or a resize is handled by the app, not by restarting it.
              adjustResize: the on-screen keyboard takes space from the terminal instead of covering it. -->

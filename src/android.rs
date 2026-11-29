@@ -43,10 +43,52 @@ pub fn insets() -> (f32, f32, f32, f32) {
     let r = app.content_rect();
     // Before the first layout the rectangle is empty; a rectangle outside the window is one from before a rotation.
     if w <= 0 || h <= 0 || r.right <= r.left || r.bottom <= r.top || r.right > w || r.bottom > h { return none; }
-    let (l, t, rt, b) = (r.left.max(0), r.top.max(0), (w - r.right).max(0), (h - r.bottom).max(0));
+    let (mut l, mut t, mut rt, mut b) = (r.left.max(0), r.top.max(0), (w - r.right).max(0), (h - r.bottom).max(0));
+    // From Android 15 the window is drawn edge to edge and no longer resized for the bars or the keyboard, so the
+    // content rectangle is the whole window: ask the system what is covered and keep the larger answer per edge.
+    if let Some((wl, wt, wr, wb)) = window_insets() { (l, t, rt, b) = (l.max(wl), t.max(wt), rt.max(wr), b.max(wb)); }
     // Never give up more than most of the window: the terminal has to stay usable whatever the system reports.
     if l + rt > w * 3 / 4 || t + b > h * 3 / 4 { return none; }
     (l as f32, t as f32, rt as f32, b as f32)
+}
+
+/// What the system reports as covered at each window edge by its bars, a display cutout and the on-screen keyboard
+/// (Android 11 and newer), in physical pixels.
+fn window_insets() -> Option<(i32, i32, i32, i32)> {
+    with_activity(|env, activity| {
+        if env.get_static_field(jni_str!("android/os/Build$VERSION"), jni_str!("SDK_INT"), jni_sig!("I"))?.i()? < 30 { return Ok(None); }
+        let window = env.call_method(activity, jni_str!("getWindow"), jni_sig!("()Landroid/view/Window;"), &[])?.l()?;
+        if window.is_null() { return Ok(None); }
+        let decor = env.call_method(&window, jni_str!("peekDecorView"), jni_sig!("()Landroid/view/View;"), &[])?.l()?;
+        if decor.is_null() { return Ok(None); }
+        let all = env.call_method(&decor, jni_str!("getRootWindowInsets"), jni_sig!("()Landroid/view/WindowInsets;"), &[])?.l()?;
+        if all.is_null() { return Ok(None); }
+        let kinds = jni_str!("android/view/WindowInsets$Type");
+        let mask = env.call_static_method(kinds, jni_str!("systemBars"), jni_sig!("()I"), &[])?.i()?
+            | env.call_static_method(kinds, jni_str!("displayCutout"), jni_sig!("()I"), &[])?.i()?
+            | env.call_static_method(kinds, jni_str!("ime"), jni_sig!("()I"), &[])?.i()?;
+        let covered = env.call_method(&all, jni_str!("getInsets"), jni_sig!("(I)Landroid/graphics/Insets;"), &[JValue::Int(mask)])?.l()?;
+        if covered.is_null() { return Ok(None); }
+        let left = env.get_field(&covered, jni_str!("left"), jni_sig!("I"))?.i()?;
+        let top = env.get_field(&covered, jni_str!("top"), jni_sig!("I"))?.i()?;
+        let right = env.get_field(&covered, jni_str!("right"), jni_sig!("I"))?.i()?;
+        let bottom = env.get_field(&covered, jni_str!("bottom"), jni_sig!("I"))?.i()?;
+        Ok(Some((left.max(0), top.max(0), right.max(0), bottom.max(0))))
+    }).flatten()
+}
+
+/// Was this copy installed by Google Play? Play keeps it up to date, and its rules don't let an app point people
+/// at updates from anywhere else.
+pub fn from_play_store() -> bool {
+    with_activity(|env, activity| {
+        let pm = env.call_method(activity, jni_str!("getPackageManager"), jni_sig!("()Landroid/content/pm/PackageManager;"), &[])?.l()?;
+        let name = env.call_method(activity, jni_str!("getPackageName"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if pm.is_null() || name.is_null() { return Ok(false); }
+        let by = env.call_method(&pm, jni_str!("getInstallerPackageName"), jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(&name)])?.l()?;
+        if by.is_null() { return Ok(false); }
+        let by = env.cast_local::<JString>(by)?;
+        Ok(by.try_to_string(env)? == "com.android.vending")
+    }).unwrap_or(false)
 }
 
 /// Run something against the Java side. Any Java exception is caught and reported as a failure.

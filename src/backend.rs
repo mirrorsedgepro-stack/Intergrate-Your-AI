@@ -739,6 +739,9 @@ impl Backend {
     /// fetched or staged silently: Nexus announces the version and the user chooses what to do.
     pub fn watch_updates(&self) {
         if cfg!(debug_assertions) || std::env::var_os("NEXUS_NO_UPDATE_CHECK").is_some() { return; }
+        // A copy from Google Play is updated by Play.
+        #[cfg(target_os = "android")]
+        if crate::android::from_play_store() { return; }
         let me = self.arc();
         self.rt.spawn(async move {
             tokio::time::sleep(Duration::from_secs(8)).await;

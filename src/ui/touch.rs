@@ -97,6 +97,10 @@ impl App {
     pub(super) fn android_input(&mut self, raw: &mut egui::RawInput) {
         let ppp = self.ctx.pixels_per_point().max(0.5);
         let (left, top, right, bottom) = crate::android::insets();
+        // The keyboard slides in over several frames and, on Android 15 and newer, without resizing the window:
+        // keep drawing while the free area is still changing.
+        static LAST: std::sync::Mutex<(f32, f32, f32, f32)> = std::sync::Mutex::new((0.0, 0.0, 0.0, 0.0));
+        if std::mem::replace(&mut *LAST.lock().unwrap(), (left, top, right, bottom)) != (left, top, right, bottom) { self.ctx.request_repaint_after(std::time::Duration::from_millis(30)); }
         raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left: left / ppp, right: right / ppp, top: top / ppp, bottom: bottom / ppp }));
         // Back closes whatever is open on top (the same as Escape); with nothing open it shows or hides the machine list.
         let overlay = self.overlay_open() || self.menu.is_some();

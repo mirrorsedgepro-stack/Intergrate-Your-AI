@@ -218,7 +218,7 @@ is [Inter](https://rsms.me/inter/), bundled from `assets/fonts` under the SIL Op
 ```
 cargo test            # unit tests, plus end-to-end tests of the SSH layer against an in-process SSH server (with tmux where installed)
 scripts/package.sh    # this platform's installer(s) into dist/  (Linux: .deb · macOS: .zip · Windows: NSIS .exe, run from Git Bash)
-scripts/package-android.sh   # dist/Nexus-<version>-android.apk (needs the Android SDK and NDK: ANDROID_HOME, ANDROID_NDK_HOME)
+scripts/package-android.sh   # dist/Nexus-<version>-android.apk, and the .aab for Google Play (needs the Android SDK and NDK: ANDROID_HOME, ANDROID_NDK_HOME)
 ```
 
 Useful when working on the UI: `NEXUS_SCREENSHOT=shot.png cargo run` saves a picture of the window three seconds after
@@ -250,6 +250,16 @@ and `ANDROID_KEY_ALIAS` (plus `ANDROID_KEY_PASSWORD` if the key has its own) sig
 Android only installs an update over an app signed with the same key. Without those secrets each build is signed with
 a throwaway key: it installs, but the next version has to be installed after uninstalling the old one. The signing
 steps have not been run yet: no certificates were available.
+
+**Google Play.** `scripts/package-android.sh` also packs the app as an app bundle (`.aab`, targeting Android 16),
+signed with the same `ANDROID_KEYSTORE_*` key, which Play then knows as the app's *upload key*. When the
+`PLAY_SERVICE_ACCOUNT_JSON` repository secret holds the key file of a service account that has been invited to the app
+in Play Console, the Release workflow sends each published version to a Play testing track (`internal`, or the
+repository variable `PLAY_TRACK`: `alpha` is closed testing, `beta` open testing). `scripts/play-upload.py` is that step
+and can be run by hand. The app has to exist in Play Console first, with its first bundle uploaded there:
+`packaging/android/play/README.md` has the checklist, the store listing text, a privacy policy and the Data safety
+answers. A copy installed by Play does not look for updates on GitHub. None of this has been run against Play yet.
+
 Workflow actions are pinned to commit SHAs and kept current by Dependabot, which also watches
 the Rust dependencies.
 

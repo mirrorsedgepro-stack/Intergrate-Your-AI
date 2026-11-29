@@ -1,0 +1,15 @@
+Nexus is a terminal for the machines you already own. Add your computers and servers once, then open shells and coding agents (Claude Code, Antigravity, OpenClaw) on any of them from your phone, tablet or Chromebook.
+
+• SSH built in. Connect with a key Nexus makes for this device, or with Tailscale SSH and no key at all.
+• Sessions that keep running. Work runs in tmux on your machine: close the app, lose signal, come back later and pick up where you left off.
+• Made for touch. Drag to scroll, press and hold to select, and a row of keys the on-screen keyboard lacks: Esc, Tab, arrows, Ctrl and Alt.
+• Works with a hardware keyboard and mouse, and uses the desktop layout on tablets and unfolded phones.
+• Away from home. Reach your machines over Tailscale when they are not on the same network.
+• See what needs you. Nexus shows which sessions are waiting for an answer, and can send an alert to a notification topic you choose.
+• Workspaces and presets. Save the sessions you open together and start them again in one tap.
+
+Private by design: Nexus has no account and no servers of its own. Your settings and SSH keys stay in the app's private storage on this device and are left out of backups. Nexus connects only to the machines and services you set up.
+
+Nexus is open source. The same app runs on Windows, macOS and Linux: https://github.com/mirrorsedgepro-stack/Intergrate-Your-AI
+
+Requires Android 8.0 or newer and a machine you can reach over SSH.
