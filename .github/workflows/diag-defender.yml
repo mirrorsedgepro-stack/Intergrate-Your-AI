@@ -28,12 +28,12 @@ jobs:
           $dir = "$env:USERPROFILE\Downloads"; New-Item -ItemType Directory -Force $dir | Out-Null
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/Nexus-Setup-$($env:TAG.TrimStart('v')).exe"
           $f = Join-Path $dir (Split-Path $url -Leaf)
-          try { Invoke-WebRequest $url -OutFile $f -ErrorAction Stop; "downloaded $((Get-Item $f).Length) bytes" } catch { "download: $_" }
+          try { Invoke-WebRequest $url -OutFile $f -ErrorAction Stop; "downloaded $((Get-Item $f).Length) bytes" } catch { "download failed: $_" }
           # The mark a browser leaves on a download: this is what makes Defender treat it as a file from the web.
-          try { Set-Content -Path $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://github.com/`r`nHostUrl=$url" -ErrorAction Stop } catch { "mark: $_" }
+          try { Set-Content -Path $f -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3`r`nReferrerUrl=https://github.com/`r`nHostUrl=$url" -ErrorAction Stop } catch { "mark failed: $_" }
           foreach ($n in 1..3) {
-            try { $h = (Get-FileHash $f -Algorithm SHA256 -ErrorAction Stop).Hash; "read $n ok: $h" } catch { "read $n: $_" }
-            try { Copy-Item $f "$f.copy$n.exe" -ErrorAction Stop; "copy $n ok" } catch { "copy $n: $_" }
+            try { $h = (Get-FileHash $f -Algorithm SHA256 -ErrorAction Stop).Hash; "read $n ok: $h" } catch { "read ${n}: $_" }
+            try { Copy-Item $f "$f.copy$n.exe" -ErrorAction Stop; "copy $n ok" } catch { "copy ${n}: $_" }
             Start-Sleep 20
             "still there: $(Test-Path $f)"
           }
