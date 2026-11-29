@@ -91,6 +91,8 @@
   const shortPath = (p) => (p && p.length > 34 ? '…' + p.slice(-33) : p || '');
 
   const presetById = (id) => S.cfg.presets.find((p) => p.id === id) || { id, name: id, color: '#9aa3ba', cmd: {} };
+  // Does an SSH machine have any address to try (LAN, Tailscale or Twingate)?
+  const hasAddress = (m) => !!(m && (m.host || m.tsHost || m.tgHost));
   const machineById = (id) => S.cfg.machines.find((m) => m.id === id) || { id, name: id, type: 'local', color: '#646d85' };
   const presetsFor = (m) => S.cfg.presets.filter((p) => !p.only || p.only === m.os);
   const ordered = () => S.order.map((id) => S.sessions.get(id)).filter(Boolean);
@@ -344,7 +346,7 @@
 
   async function launch(machineId, presetId, extra = {}) {
     const m = machineById(machineId);
-    if (m.type === 'ssh' && !m.host) { openSettings(); toast(`Add the address of ${m.name} first.`); return null; }
+    if (m.type === 'ssh' && !hasAddress(m)) { openSettings(); toast(`Add the address of ${m.name} first.`); return null; }
     if (isMissing(m, presetById(presetId)) && !extra.raw && !extra.script) toast(installHint(m, presetId), 'warn');
     if (!extra.raw && !extra.script && !extra.attach && !(await checkFolderConflict(machineId, presetId, extra.cwd))) return null;
     if (!extra.raw && !extra.script && !extra.attach && !extra.queued && !(await checkClaim(machineId, presetId, extra))) return null;
@@ -801,7 +803,7 @@
     const status = m.type === 'local' ? 'online' : (st.status || 'offline');
     const sub = m.type === 'local' ? `local · ${OS_LABEL[m.os] || ''}`
       : m.type === 'wsl' ? `WSL · ${m.distro}${st.user ? ` · ${st.user}` : ''}`
-      : (m.host ? `${m.user ? m.user + '@' : ''}${m.host}` : 'not configured');
+      : (hasAddress(m) ? `${m.user ? m.user + '@' : ''}${m.host || m.tsHost || m.tgHost}` : 'not configured');
     const sessions = ordered().filter((s) => s.machineId === m.id);
     const openNames = new Set(sessions.map((s) => s.tmuxName).filter(Boolean));
     const detached = (st.detached || []).filter((d) => !openNames.has(d.name));
@@ -827,7 +829,7 @@
     return `<div class="machine" style="--c:${m.color}" data-machine="${m.id}">
       <div class="m-head">
         <div class="m-icon">${mIcon(m)}</div>
-        <div class="m-meta"><div class="m-name">${esc(m.name)} <span class="dot ${status}" title="${status}"></span></div><div class="m-sub">${st.status === 'online' && st.route === 'tailscale' ? '<span class="route ts" title="Connected through Tailscale">TS</span>' : st.status === 'online' && st.route === 'jump' ? '<span class="route ts" title="Connected through a jump host">JUMP</span>' : ''}${esc(sub)}</div></div>
+        <div class="m-meta"><div class="m-name">${esc(m.name)} <span class="dot ${status}" title="${status}"></span></div><div class="m-sub">${st.status === 'online' && st.route === 'tailscale' ? '<span class="route ts" title="Connected through Tailscale">TS</span>' : st.status === 'online' && st.route === 'twingate' ? '<span class="route ts" title="Connected through Twingate">TG</span>' : st.status === 'online' && st.route === 'jump' ? '<span class="route ts" title="Connected through a jump host">JUMP</span>' : ''}${esc(sub)}</div></div>
         <div class="m-actions">
           ${m.type === 'ssh' ? `<button class="icon-btn" data-act="refresh" data-m="${m.id}" title="${status === 'online' ? 'Refresh' : 'Connect'}">${status === 'online' ? I.refresh : I.plug}</button>` : ''}
           <button class="icon-btn" data-act="mmenu" data-m="${m.id}" title="More">${I.more}</button>
@@ -928,7 +930,7 @@
     const created = [];
     for (const it of snap.sessions) {
       const m = S.cfg.machines.find((x) => x.id === it.machineId);
-      if (!m || (m.type === 'ssh' && !m.host)) { created.push(null); continue; }
+      if (!m || (m.type === 'ssh' && !hasAddress(m))) { created.push(null); continue; }
       const extra = { cwd: it.cwd || undefined, name: it.name };
       if (resume && it.tmuxName && m.type === 'ssh') extra.attach = it.tmuxName;
       created.push(makeSession(it.machineId, it.presetId, extra));
@@ -992,6 +994,7 @@
     const ms = S.cfg.machines;
     return ms.find((m) => m.id === x.id && (m.type === x.type || !x.type))
       || ms.find((m) => x.host && (m.host === x.host || m.tsHost === x.host || m.tsHost === x.tsHost))
+      || ms.find((m) => x.tgHost && m.tgHost === x.tgHost)
       || ms.find((m) => x.name && m.name === x.name)
       || (x.type === 'local' ? ms.find((m) => m.type === 'local') : null)
       || null;
@@ -1084,7 +1087,7 @@
   async function launchInFolder(machineId, presetId, { worktree = false } = {}) {
     const m = machineById(machineId);
     const p = presetById(presetId);
-    if (m.type === 'ssh' && !m.host && !m.tsHost) { openSettings(); return; }
+    if (m.type === 'ssh' && !hasAddress(m)) { openSettings(); return; }
     const recent = (S.cfg.recentDirs || {})[m.id] || [];
     let data = { repos: [], dirs: [] };
     const pick = (cwd) => { if (worktree) { launchInWorktree(m.id, p.id, cwd); return; } addRecentDir(m.id, cwd); launch(m.id, p.id, { cwd }); };
@@ -1205,7 +1208,7 @@
     const groups = ms.map((m) => {
       const st = S.mstate[m.id] || {};
       const status = m.type === 'local' ? 'online' : (st.status || 'offline');
-      const sub = m.type === 'ssh' ? (m.host ? `${m.user ? m.user + '@' : ''}${m.host}` : 'not configured') : m.type === 'wsl' ? `WSL · ${m.distro}` : `this computer · ${OS_LABEL[m.os] || ''}`;
+      const sub = m.type === 'ssh' ? (hasAddress(m) ? `${m.user ? m.user + '@' : ''}${m.host || m.tsHost || m.tgHost}` : 'not configured') : m.type === 'wsl' ? `WSL · ${m.distro}` : `this computer · ${OS_LABEL[m.os] || ''}`;
       const cards = presetsFor(m).map((p) => {
         const missing = isMissing(m, p);
         return `<button class="card-launch ${missing ? 'missing' : ''}" style="--c:${p.color}" data-act="launch" data-m="${m.id}" data-p="${p.id}" title="New ${esc(p.name)} on ${esc(m.name)} · Shift+click to pick a folder">
@@ -1213,7 +1216,7 @@
       }).join('');
       return `<section class="w-machine" style="--c:${m.color}"><div class="w-head"><span class="m-icon">${mIcon(m)}</span><b>${esc(m.name)}</b><span class="dot ${status}" title="${status}"></span><span class="w-sub">${esc(sub)}</span></div><div class="cards">${cards}</div></section>`;
     });
-    const unconfigured = S.cfg.machines.find((m) => m.type === 'ssh' && !m.host);
+    const unconfigured = S.cfg.machines.find((m) => m.type === 'ssh' && !hasAddress(m));
     $('#welcome').innerHTML = `
       <h1>One terminal. Every agent.</h1>
       <div class="lead">Claude, Antigravity, OpenClaw and shells on every machine on your LAN, side by side.</div>
@@ -1244,7 +1247,7 @@
 
   async function refreshMachine(id) {
     const m = machineById(id);
-    if (!(m.type === 'wsl' || (m.type === 'ssh' && (m.host || m.tsHost)))) return;
+    if (!(m.type === 'wsl' || (m.type === 'ssh' && hasAddress(m)))) return;
     const r = await api.probe(id);
     const st = (S.mstate[id] = S.mstate[id] || {});
     if (!r.ok) { st.status = 'error'; st.error = r.error; renderChrome(); return; }
@@ -1345,7 +1348,7 @@
 
   async function setupKey(machineId) {
     const m = machineById(machineId);
-    if (!m.host) { openSettings(); return; }
+    if (!hasAddress(m)) { openSettings(); return; }
     await launch('local', 'shell', { script: 'setup-ssh-key', scriptMachine: machineId, name: `SSH key → ${m.name}` });
   }
 
@@ -1788,6 +1791,7 @@
         <div class="field c3"><label>Host / IP</label><input class="mono" data-f="host" value="${esc(m.host)}" placeholder="192.168.1.50 or linuxbox.local"></div>
         <div class="field c1"><label>Port</label><input class="mono" type="number" data-f="port" value="${esc(m.port || 22)}"></div>
         <div class="field c6"><label>Tailscale address (optional; used when the LAN address can't be reached. Filled in automatically by Share)</label><input class="mono" data-f="tsHost" value="${esc(m.tsHost)}" placeholder="spark1.tail1234.ts.net"></div>
+        <div class="field c6"><label>Twingate address (optional; the machine's Resource address in your Twingate network, used when the addresses above can't be reached)</label><input class="mono" data-f="tgHost" value="${esc(m.tgHost || '')}" placeholder="spark1.internal or 10.0.0.5" spellcheck="false"></div>
         <div class="field c3"><label>Private key (optional; default tries ~/.ssh/id_ed25519, id_ecdsa, id_rsa, then ssh-agent)</label><input class="mono" data-f="keyPath" value="${esc(m.keyPath)}" placeholder="C:\\Users\\you\\.ssh\\id_ed25519"></div>
         <div class="field c3"><label>Jump host (optional, like ssh -J; blank uses ProxyJump from ~/.ssh/config)</label><input class="mono" data-f="jump" value="${esc(m.jump || '')}" placeholder="user@bastion.example.com:22"></div>` : ''}
       </div>
@@ -1890,7 +1894,7 @@
     const idx = Number(form.dataset.mi);
     const m = S.draft.machines[idx];
     if (act === 'remove') { S.draft.machines.splice(idx, 1); renderSettings(); return; }
-    if (!m.host) { toast('Enter the host / IP first', 'warn'); return; }
+    if (!hasAddress(m)) { toast('Enter the host / IP first', 'warn'); return; }
     await saveSettings();
     if (act === 'test') {
       const out = form.querySelector('.probe-out');
@@ -2864,7 +2868,7 @@
     // Bring back last time's sessions: remote ones reattach to their tmux session, local ones restart in their folder.
     if (S.cfg.appearance.restoreSession !== false && S.cfg.lastSession) await openLayout(S.cfg.lastSession, { resume: true });
     for (const m of S.cfg.machines) {
-      if ((m.type === 'ssh' && (m.host || m.tsHost)) || m.type === 'wsl') if ((S.mstate[m.id] || {}).status !== 'online') connectMachine(m.id);
+      if ((m.type === 'ssh' && hasAddress(m)) || m.type === 'wsl') if ((S.mstate[m.id] || {}).status !== 'online') connectMachine(m.id);
     }
     api.appInfo().then((i) => { S.version = i.version; });
     api.mcpStatus().then((i) => { S.mcpBridge = i.bridge; }).catch(() => {});

@@ -93,6 +93,20 @@ test('over SSH: every command survives the login shell; agent reports, recording
       await assert.rejects(m.addWorktree('~/nowhere', 'x'), (e) => e.message.length > 0 && e.message.length <= 300);
     }
     assert.deepStrictEqual(refused, [], 'a command reached the login shell unwrapped');
+
+    // A machine whose LAN name can't be found is reached at its Twingate address, and the route says so.
+    const routes = [];
+    const tgCfg = { ...cfg, id: 'g', host: 'nexus-no-such-host.invalid', tgHost: '127.0.0.1' };
+    const g = new Machine('g', { get: () => tgCfg, known: (k) => pins[k], remember: (k, fp) => { pins[k] = fp; }, confirmHost: async () => true });
+    g.on('status', (status, _err, route) => routes.push([status, route]));
+    await g.connect();
+    assert.deepStrictEqual(routes[routes.length - 1], ['online', 'twingate']);
+    g.disconnect();
+    // Nothing answers there: the error names Twingate rather than a bare "not found".
+    const lostCfg = { ...tgCfg, id: 'l', tgHost: 'nexus-no-such-resource.invalid' };
+    const lost = new Machine('l', { get: () => lostCfg, known: (k) => pins[k], remember: () => {}, confirmHost: async () => true });
+    await assert.rejects(lost.connect(), /through Twingate/);
+    lost.disconnect();
   } finally {
     m.disconnect();
     server.close();

@@ -275,7 +275,7 @@ ipcMain.handle('config:save', (_e, cfg) => {
   // Drop connections whose address changed so the next use reconnects with new settings.
   for (const [id, m] of machines) {
     const a = prev.machines.find((x) => x.id === id), b = cfg.machines.find((x) => x.id === id);
-    if (!b || !a || a.host !== b.host || a.user !== b.user || String(a.port) !== String(b.port) || a.keyPath !== b.keyPath || (a.jump || '') !== (b.jump || '')) {
+    if (!b || !a || a.host !== b.host || a.user !== b.user || String(a.port) !== String(b.port) || a.keyPath !== b.keyPath || (a.jump || '') !== (b.jump || '') || (a.tgHost || '') !== (b.tgHost || '')) {
       m.disconnect();
       machines.delete(id);
       send('machine:status', id, 'offline', null);
@@ -535,7 +535,7 @@ ipcMain.handle('app:export-workspaces', safe(async () => {
     nexus: 1, exportedAt: new Date().toISOString(),
     presets: (c.presets || []).map(({ id, name, color, icon, cmd, only }) => ({ id, name, color, icon, cmd, only })),
     workspaces: c.workspaces || [],
-    machines: (c.machines || []).map((m) => ({ id: m.id, name: m.name, type: m.type, host: m.host || '', tsHost: m.tsHost || '', hostname: m.hostname || '' })),
+    machines: (c.machines || []).map((m) => ({ id: m.id, name: m.name, type: m.type, host: m.host || '', tsHost: m.tsHost || '', tgHost: m.tgHost || '', hostname: m.hostname || '' })),
   };
   fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
   return { path: filePath, workspaces: data.workspaces.length, presets: data.presets.length };
@@ -673,8 +673,8 @@ ipcMain.handle('session:create', async (_e, spec) => {
         const target = machineCfg(spec.scriptMachine);
         script = {
           ...(platform.IS_WIN
-            ? { file: path.join(SCRIPTS_DIR, 'setup-ssh-key.ps1'), args: ['-HostName', target.host, '-User', target.user || '', '-Port', String(target.port || 22)] }
-            : { file: path.join(SCRIPTS_DIR, 'setup-ssh-key.sh'), args: [target.host, target.user || '', String(target.port || 22)] }),
+            ? { file: path.join(SCRIPTS_DIR, 'setup-ssh-key.ps1'), args: ['-HostName', target.host || target.tsHost || target.tgHost, '-User', target.user || '', '-Port', String(target.port || 22)] }
+            : { file: path.join(SCRIPTS_DIR, 'setup-ssh-key.sh'), args: [target.host || target.tsHost || target.tgHost, target.user || '', String(target.port || 22)] }),
         };
       }
       let cwd = m.type === 'wsl' ? spec.cwd : expandLocal(spec.cwd); // WSL paths are resolved inside the distro
