@@ -10,18 +10,18 @@ Download from [Releases](https://github.com/mirrorsedgepro-stack/Intergrate-Your
 
 | OS | File | Notes |
 |---|---|---|
-| Windows 10/11 | `Nexus-Setup-x.y.z.exe` | Tells you when a new version is out and installs it when you ask. Unsigned: SmartScreen asks once (More info → Run anyway). |
+| Windows 10/11 | `Nexus-Setup-x.y.z.exe` | Updates itself. Unsigned: SmartScreen asks once (More info → Run anyway). |
 | macOS (Apple Silicon / Intel) | `Nexus-x.y.z-mac-arm64.zip` / `…-mac-x64.zip` | Unzip and drag Nexus into Applications. Unsigned: the first time, right-click Nexus in Applications → Open. Nexus tells you when a new version is out. |
 | Linux x86_64 / arm64 (Debian, Ubuntu, DGX OS…) | `Nexus-x.y.z-linux-amd64.deb` / `…-linux-arm64.deb` | `sudo apt install ./Nexus-*.deb`. Other distros: run from source. |
 
-**From source** (any OS, [Rust](https://rustup.rs) 1.95+):
+Nexus is an Electron app. Coming from the native 2.0.x builds? See [Upgrading from 2.0.x](#upgrading-from-20x).
+
+**From source** (any OS, Node 22+):
 
 ```
-cargo run --release
+npm install && node node_modules/electron/install.js
+npm start                                # Windows also: Start-Nexus.cmd
 ```
-
-Nexus is a single native program written in Rust: no Electron, no Node, no browser engine. Coming from 1.x? See
-[Upgrading from 1.x](#upgrading-from-1x).
 
 ### Per-OS behaviour
 
@@ -48,16 +48,16 @@ The machine needs `sshd` running (`sudo apt install openssh-server`).
 
 | | |
 |---|---|
-| **Fleet view** | Ctrl+Shift+A (or the tray icon in the title bar, which counts who is waiting): every session as a live thumbnail with its state (working, idle, finished, needs you). Agents that stopped for you are listed first with what they asked, and can be answered in place: press 1 / 2 / 3 / Enter / Esc for a permission prompt, or type a reply. Sessions still running on your machines that aren't open in this window are listed too (with what Claude last reported, when *Enable Claude alerts* is on). |
-| **Git worktrees** | Machine ⋯ menu → **In a new git worktree** (or "worktree" in the palette): pick a repository and a branch name, and the agent starts in its own working folder, `<repo>-worktrees/<branch>` beside the repository, so several agents on one project can't overwrite each other's files. Remove one with `git worktree remove` when the branch is merged. |
+| **Fleet view** | Ctrl+Shift+A (or the tray icon in the title bar, which counts who is waiting): every session as a live thumbnail with its state (working, idle, finished, needs you). Agents that stopped for you are listed first with what they asked, and can be answered in place: 1 / 2 / 3 / Enter / Esc for a permission prompt, or type a reply. Sessions still running on your machines that aren't open in this window are listed too, with what their agent last reported (needs *Enable Claude alerts*), to open or watch. |
+| **Git worktrees** | Machine ⋯ menu → **In a new git worktree** (or "worktree" in the palette): pick a repository and a branch name, and the agent starts in its own working folder, `<repo>-worktrees/<branch>` beside the repository, so several agents on one project can't overwrite each other's files. An existing branch is checked out instead of created. Remove one with `git worktree remove`. |
 | **Prompt library** | In the broadcast box, **Save as prompt** keeps the text; **Prompts** (or typing "prompt" in the palette) puts a saved one back, ready to edit and send to any number of sessions. |
-| **Phone alerts** | Settings → *Phone alerts*: give an [ntfy](https://ntfy.sh) topic address (ntfy.sh or your own server) and your phone is told when an agent finishes or needs you while Nexus isn't in front. By default only the session's name is sent; ticking *Include what the agent said* sends its message too. Anyone who knows the address can read the alerts, so use a long random topic. Offline mode does not stop these: they only ever go to the address you set. |
-| **Session replay** | Machine ⋯ menu → **Replay recorded sessions…**: pick a recording (see *Session recording*) and scrub through it, or play it back at 1× to 64×. It opens on the last screen; the newest 6 MB of a recording are loaded. Recordings don't store the window size: set the columns to the width it was recorded at if a full-screen program looks scrambled. |
+| **Phone alerts** | Settings → *Phone alerts*: give an [ntfy](https://ntfy.sh) topic address (ntfy.sh or your own server) and your phone is told when an agent finishes or needs you while Nexus isn't in front. By default only the session's name is sent; *Include what the agent said* sends its message too. Anyone who knows the address can read the alerts, so pick a long random topic. |
+| **Session replay** | Machine ⋯ menu → **Replay recorded sessions…**: pick a recording (see *Session recording*) and scrub through it, or play it back at 1× to 64×. It opens on the last screen; the newest 6 MB of a recording are loaded. Recordings don't store the window size: set the columns to the width it was recorded at if full-screen programs look scrambled. |
 | **Workspaces** | Save the current arrangement (agents, machines, folders, split sizes) and reopen it in one click: Ctrl+Shift+O. |
 | **Session restore** | On start, Nexus reopens last time's layout: remote sessions reattach to their tmux sessions, local ones restart in the same folder. |
 | **Project folders** | Shift+click or right-click a launcher (or Ctrl+Shift+N) to pick a folder: recent folders, git projects and top-level folders on that machine, or type any path. |
 | **Images & files** | Ctrl+V with a screenshot on the clipboard saves it as a PNG on the session's machine and pastes the path. Drop files onto a pane to do the same. Remote copies go to `~/.nexus/uploads` and are deleted after 7 days. |
-| **Agent alerts** | Bells and OSC 9/777 notifications mark a session as waiting and raise a desktop notification (which leads back to that session). With "Enable Claude alerts" Claude rings exactly when it stops or needs you; other agents fall back to output-activity detection. |
+| **Agent alerts** | Bells and OSC 9/777 notifications mark a session as waiting and raise a Windows notification. With "Enable Claude alerts" Claude rings exactly when it stops or needs you; other agents fall back to output-activity detection. |
 | **Machine stats** | Each machine card (this PC, WSL distros and SSH machines) shows GPU load, GPU memory, temperature and power (`nvidia-smi`), RAM, CPU load, free disk on the home filesystem and network throughput in/out, refreshed every 5 s. |
 | **Port forwarding** | Machine ⋯ menu → **Forward a port…**: a remote web UI (OpenClaw gateway, Jupyter, TensorBoard) becomes `http://localhost:<port>` over the SSH connection, loopback only. |
 | **Jump hosts** | `ProxyJump` and `Match host` in `~/.ssh/config` are honoured; a machine can also set its own **Jump host** in Settings (like `ssh -J`). |
@@ -66,7 +66,7 @@ The machine needs `sshd` running (`sudo apt install openssh-server`).
 | **Claims & queue** | Team chat `/claim gpu-box 2h fine-tuning` marks a machine as yours on everyone's cards (`/release gpu-box` when done). Launching an agent on a claimed machine offers **Start when free**: it starts once the claim is gone and the GPU is idle. |
 | **Export / import** | Ctrl+Shift+O → export workspaces and presets to a JSON file, or import a teammate's (sessions are re-pointed at your machines by address or name). **Publish my presets to the team** puts them on the chat hub for others to import. |
 | **Offline mode** | Settings: no update checks, no internet installers. *Install tools* then uses installers you place in `~/.nexus/offline/` on each machine (`claude-install.sh`, `agy-install.sh`, `openclaw-install.sh`). |
-| **MCP server** | Settings → *Let MCP clients on this PC control Nexus*, then `claude mcp add nexus -- "<Nexus folder>/nexus-mcp"` (Settings shows the exact command): Claude Code can list machines and sessions, launch agents, send text and read their output. Loopback only, token in `~/.nexus/mcp.json`. |
+| **MCP server** | Settings → *Let MCP clients on this PC control Nexus*, then `claude mcp add nexus -- node <Nexus>/scripts/nexus-mcp.js`: Claude Code can list machines and sessions, launch agents, send text and read their output. Loopback only, token in `~/.nexus/mcp.json`. |
 | **Auto-reconnect** | If a machine drops off the network, sessions show "reconnecting…" and reattach on their own (backoff up to 30 s). Nothing is lost: tmux kept them running. |
 | **Resizable splits** | Drag the divider between panes; double-click it to reset. |
 | **Send last reply** | Ctrl+Shift+S (or the ➤ button on an agent pane) puts the agent's latest answer into the broadcast composer, aimed at your other agents, ready to edit and send. |
@@ -83,7 +83,7 @@ the Share panel to use the older shared-account mode, where guests log in as eac
 **Owner, once:**
 1. **This PC on Tailscale**: Install Tailscale (opens `winget install Tailscale.Tailscale`), then sign in from the tray icon.
 2. **Machines on your tailnet**: "Join Tailscale" on each machine runs `sudo tailscale up --ssh` there; type the sudo password and open the login link it prints. Nexus then records each machine's tailnet address and falls back to it whenever the LAN address can't be reached (a **TS** badge shows on the card).
-3. **Tailscale credential**: preferably an **OAuth client** ([login.tailscale.com → Settings → OAuth clients](https://login.tailscale.com/admin/settings/oauth)) with the scopes `devices:core` (tag `tag:nexus-spark`), `policy_file` and `users`; paste its secret (`tskey-client-…`). It has only the rights Nexus needs and never expires (Nexus exchanges it for one-hour access tokens). The tag must exist before the client can be created: add `"tag:nexus-spark": ["autogroup:admin"]` to `tagOwners` in your policy file first, or do step 4 once with an API token. An **API access token** (`tskey-api-…`, [Settings → Keys](https://login.tailscale.com/admin/settings/keys)) also works, but carries your full admin rights and expires within 90 days. Either is stored in your OS keychain (Windows Credential Manager / macOS Keychain / a Secret Service keyring such as gnome-keyring or KWallet), never in `config.json`.
+3. **Tailscale credential**: preferably an **OAuth client** ([login.tailscale.com → Settings → OAuth clients](https://login.tailscale.com/admin/settings/oauth)) with the scopes `devices:core` (tag `tag:nexus-spark`), `policy_file` and `users`; paste its secret (`tskey-client-…`). It has only the rights Nexus needs and never expires (Nexus exchanges it for one-hour access tokens). The tag must exist before the client can be created: add `"tag:nexus-spark": ["autogroup:admin"]` to `tagOwners` in your policy file first, or do step 4 once with an API token. An **API access token** (`tskey-api-…`, [Settings → Keys](https://login.tailscale.com/admin/settings/keys)) also works, but carries your full admin rights and expires within 90 days. Either is stored encrypted with your OS account (DPAPI / Keychain / keyring) and never leaves the Nexus main process.
 4. **Access rules → Review**: shows exactly what changes in your tailnet policy, then **Apply**. Nexus validates the policy with Tailscale first and only saves it if nobody edited it meanwhile. It:
    - creates `tag:nexus-spark` and tags the shared machines with it (the name is kept for existing setups);
    - narrows any "everyone can reach everything" rule to admins (you), so guests can't reach your other devices;
@@ -124,9 +124,8 @@ Settings) and travels over each person's existing SSH connection, so there's no 
 
 | | |
 |---|---|
-| The app | One Rust program: [egui](https://github.com/emilk/egui) draws the window, [alacritty_terminal](https://crates.io/crates/alacritty_terminal) is the terminal emulator. `nexus-mcp` beside it is the MCP stdio bridge. |
-| Local sessions | A pseudo-terminal (ConPTY on Windows) via `portable-pty` (PowerShell, Git Bash, `claude`, `agy`) |
-| Remote sessions | [`russh`](https://crates.io/crates/russh): one connection per machine, one channel per session, each in its own tmux session on a private tmux server (`tmux -L nexus`) configured to be invisible: no status bar, no mouse capture, native scrollback. |
+| Local sessions | ConPTY via `node-pty` (PowerShell, Git Bash, `claude`, `agy`) |
+| Remote sessions | `ssh2`: one connection per machine, one channel per session, each in its own tmux session on a private tmux server (`tmux -L nexus`) configured to be invisible: no status bar, no mouse capture, native scrollback. |
 | SSH trust | Host keys are checked against `~/.ssh/known_hosts` (including hashed entries and `UserKnownHostsFile` from `~/.ssh/config`). A host key Nexus hasn't seen before asks you to confirm its fingerprint once (tailnet addresses, already authenticated by WireGuard, are pinned without asking); a changed key is refused. Keys come from Settings, `~/.ssh/config` `IdentityFile`s, the default key files, then the Windows OpenSSH agent. Passphrase-protected keys prompt once per run. |
 | Agent exits | You drop into your normal shell in the same pane. |
 | Config | `%APPDATA%\Nexus\config.json` (machines, presets, workspaces, appearance, pinned host keys) |
@@ -139,6 +138,7 @@ To use password-protected keys without a prompt each run, start the Windows Open
 |---|---|
 | Ctrl+Shift+P | Command palette: switch, launch on any machine, reattach, layouts |
 | Ctrl+Shift+N · Ctrl+Shift+O | Launch in a folder · workspaces |
+| Ctrl+Shift+A | Fleet view: every agent, and the ones waiting for you |
 | Ctrl+1…9 · Ctrl+Tab · Ctrl+` | Jump to tab · next/prev · last used |
 | Ctrl+Shift+L · Ctrl+Shift+D | Cycle layout (1 / 2 / 4 panes) · open current side by side |
 | Ctrl+Alt+Arrows | Move focus between panes |
@@ -161,67 +161,42 @@ Edit `presets` in the config file, e.g. a project-specific command (`icon` picks
 { "id": "claude-proj", "name": "Claude · api", "color": "#E08A62", "icon": "claude", "cmd": { "linux": "cd ~/code/api && claude" } }
 ```
 
-## Upgrading from 1.x
+## Upgrading from 2.0.x
 
-2.0 replaces the Electron app with a native Rust one. It reads the same `config.json`, so machines, presets, workspaces,
-the last session and pinned host keys carry over, and sessions left running in tmux reattach as before. A few things
-are different:
+Versions 2.0.0 to 2.0.4 were a native (Rust) program. Its unsigned executable was blocked on download by Microsoft
+Defender's cloud heuristics (`Trojan:Win32/Wacatac.C!ml`, a machine-learning verdict, not a signature match), so from
+2.1.0 Nexus is an Electron app again, with everything the native builds added.
 
-- **Install it once by hand.** 1.x can't update itself to 2.0; download the installer from Releases. On Windows it
-  installs over the old version in the same folder. From 2.0 on, Nexus announces new versions itself and, when
-  you ask, downloads the installer and checks it against the SHA-256 GitHub publishes for it. Windows then runs it;
-  macOS unpacks the zip for you to drag across; Linux installs the `.deb` through the system's password prompt
-  (when Nexus was installed from a `.deb`; otherwise the file is left in Downloads).
-- **Tailscale credential:** paste it again in Share. 1.x kept it encrypted in a way only Electron can read; 2.0 keeps
-  it in the OS keychain.
-- **MCP:** the bridge is now a program, not a Node script. Re-register it: `claude mcp remove nexus`, then the
-  `claude mcp add …` command Settings shows.
-- **Terminal text:** the font comes from Settings → Font family if it is installed on this computer (otherwise a
-  built-in monospace font). Italics are slanted versions of that font, emoji use the system's colour emoji font
-  (Segoe UI Emoji, Apple Color Emoji, Noto Color Emoji), and input methods (IME) for composing CJK text work in the
-  terminal. There are no ligatures.
-- **Window:** the normal title bar of your OS. Starting Nexus a second time does nothing while it is already open.
-- **Notifications:** on Linux, clicking one brings Nexus forward on that session. Windows and macOS don't report the
-  click to Nexus, so there, coming back to Nexus within 20 seconds of a notification lands on its session.
+- **Settings carry over.** It is the same `config.json`: machines, presets, workspaces, saved prompts, phone alerts,
+  the last session and pinned host keys. tmux sessions on your machines reattach.
+- **Windows:** the installer goes into the same folder and removes what the native build left there.
+- **Tailscale sharing:** paste the Tailscale credential again in the Share panel (the native builds kept it in the OS
+  keychain; this one stores it encrypted with the OS in the config).
+- **MCP:** register again: `claude mcp remove nexus`, then the command Settings shows (`claude mcp add nexus -- node
+  "<Nexus>/scripts/nexus-mcp.js"`). The `nexus-mcp` program of the native builds is gone.
+- **Android:** there is no Android app. It only existed as a build of the native code.
 
 ## Development
 
-The interface is styled after [Rust/UI](https://rust-ui.com/docs/components) (neutral surfaces, hairline borders,
-light primary buttons, switches, badges), drawn natively in egui rather than with its web components. The UI typeface
-is [Inter](https://rsms.me/inter/), bundled from `assets/fonts` under the SIL Open Font License
-(`assets/fonts/Inter-LICENSE.txt`).
-
-
 ```
-cargo test            # unit tests, plus end-to-end tests of the SSH layer against an in-process SSH server (with tmux where installed)
-scripts/package.sh    # this platform's installer(s) into dist/  (Linux: .deb · macOS: .zip · Windows: NSIS .exe, run from Git Bash)
+npm test        # unit tests, plus the SSH layer end to end against an in-process SSH server (test/e2e.test.js)
+npm run dist    # build dist/Nexus-Setup-<version>.exe
 ```
 
-Useful when working on the UI: `NEXUS_SCREENSHOT=shot.png cargo run` saves a picture of the window three seconds after
-start and quits (`NEXUS_OPEN=palette|settings|share|team|composer|workspaces|fleet|prompts|replay` opens that view first;
-`NEXUS_CONFIG_DIR=<folder>` uses a config other than your own). It works under `xvfb-run`.
+CI runs the tests on Windows, macOS and Linux on every push and builds the installers (unsigned, not published): a pull
+request's installers can be downloaded from its CI run to try before merging. To publish a release, bump `version` in
+`package.json` and push it to main (or push a matching tag). The Release workflow builds the Windows, macOS and Linux
+installers into a **draft** release, then `verify-and-publish.yml` scans them: **Microsoft Defender** (Windows installer)
+must be clean, and ClamAV ([hugoalh/scan-virus-ghaction](https://github.com/hugoalh/scan-virus-ghaction)) runs as a
+reported check. Only then is the release published, with the scan results and SHA-256 checksums in its notes.
+`scan-diagnose.yml` and `virustotal.yml` are manual checks that publish nothing.
 
-`scripts/ui-drive.py` (Linux, needs `python-xlib`) sends real mouse and keyboard events to a copy of Nexus running under
-Xvfb and takes screenshots, for checking that controls respond: `python3 scripts/ui-drive.py :97 focus click:150,335 shot:out.png`.
-
-CI runs the tests on Windows, macOS and Linux on every push and builds the installers on pull requests. To publish a
-release, bump `version` in `Cargo.toml` and push it to main (or push a matching tag, `git tag v2.0.1 && git push --tags`).
-The Release workflow builds the Windows, macOS and Linux installers into a **draft** release, then
-`verify-and-publish.yml` scans them: **Microsoft Defender** (Windows installer) must be clean, and ClamAV
-([hugoalh/scan-virus-ghaction](https://github.com/hugoalh/scan-virus-ghaction)) runs on every installer as a reported
-check. Only then is the release published, with the scan results, the scan log and SHA-256 checksums in its notes.
-VirusTotal is not part of a release (its single-engine heuristic verdicts on the unsigned Windows installer held back
-2.0.0 and 2.0.1); the manual **VirusTotal check** workflow still gives a multi-engine verdict for a release's Windows
-installer and needs a `VT_API_KEY` repository secret.
-
-**Code signing** switches on when its repository secrets exist; without them installers are unsigned (the macOS app is
-ad-hoc signed so it runs on Apple Silicon). Windows (Authenticode): `WINDOWS_CERT_PFX_BASE64` (the .pfx, base64) and
-`WINDOWS_CERT_PASSWORD` sign both programs and the installer. macOS (Developer ID): `MACOS_CERT_P12_BASE64`,
-`MACOS_CERT_PASSWORD` and `MACOS_SIGN_IDENTITY` (e.g. `Developer ID Application: Your Name (TEAMID)`) sign the app
-with the hardened runtime; adding `APPLE_ID`, `APPLE_TEAM_ID` and `APPLE_APP_PASSWORD` (an app-specific
-password) notarizes and staples them. The signing steps have not been run yet: no certificates were available.
-Workflow actions are pinned to commit SHAs and kept current by Dependabot, which also watches
-the Rust dependencies.
+**Code signing (optional):** add repository secrets and the Release workflow signs automatically; without them builds
+stay unsigned. Windows: `WIN_CSC_LINK` (base64 .pfx) + `WIN_CSC_KEY_PASSWORD`. macOS: `MAC_CSC_LINK` (base64 Developer ID
+.p12) + `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` for notarization.
+(New Windows OV/EV certificates are issued on hardware tokens or cloud HSMs; for those, configure electron-builder's
+`win.azureSignOptions` or a custom `win.sign` instead of a .pfx.) Workflow actions are pinned to commit SHAs and kept
+current by Dependabot.
 
 ## Credits
 
