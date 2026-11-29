@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const http = require('http');
 const { execSync, execFileSync } = require('child_process');
-const { posix, validBranch, worktreeSlug, worktreeScript, parseAgent } = require('../lib/remote');
+const { posix, validBranch, worktreeSlug, worktreeScript, parseAgent, addressesOf, isTwingateAddress } = require('../lib/remote');
 const push = require('../lib/push');
 
 const POSIX_SH = process.platform !== 'win32';
@@ -63,4 +63,16 @@ test('phone alerts: one POST with an ASCII title, bad addresses refused', async 
   assert.strictEqual(got.length, 2);
   srv.closeAllConnections();
   srv.close();
+});
+
+test('machine addresses are tried LAN, then Tailscale, then Twingate', () => {
+  assert.deepStrictEqual(addressesOf({}), []);
+  assert.deepStrictEqual(addressesOf(null), []);
+  const m = { host: '10.0.0.5', tsHost: 'spark.tail1.ts.net', tgHost: 'spark.internal' };
+  assert.deepStrictEqual(addressesOf(m), ['10.0.0.5', 'spark.tail1.ts.net', 'spark.internal']);
+  assert.ok(isTwingateAddress(m, 'spark.internal') && !isTwingateAddress(m, '10.0.0.5') && !isTwingateAddress(m, ''));
+  // The same address in two fields is tried once, and the LAN address is not a Twingate route.
+  assert.deepStrictEqual(addressesOf({ ...m, tgHost: '10.0.0.5' }), ['10.0.0.5', 'spark.tail1.ts.net']);
+  assert.ok(!isTwingateAddress({ ...m, tgHost: '10.0.0.5' }, '10.0.0.5'));
+  assert.deepStrictEqual(addressesOf({ tgHost: 'only.internal' }), ['only.internal']);
 });

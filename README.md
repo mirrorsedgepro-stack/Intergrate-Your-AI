@@ -1,7 +1,7 @@
 # Nexus
 
 One terminal for Claude Code, the Antigravity CLI (`agy`), OpenClaw and shells: on your own computer (Windows, macOS, Linux,
-or a WSL distro) and on any Linux machines you can SSH into (a GPU workstation, a home server, a cloud VM, an NVIDIA DGX…), directly or over Tailscale, with team chat so several people
+or a WSL distro) and on any Linux machines you can SSH into (a GPU workstation, a home server, a cloud VM, an NVIDIA DGX…), directly, over Tailscale or through Twingate, with team chat so several people
 can share the machines without stepping on each other.
 
 ## Install
@@ -105,6 +105,17 @@ login users; no keys or tokens.
 > share the GPU and RAM. Invite codes only accept tailnet addresses on *your* tailnet, Nexus asks before adding them,
 > and it never offers your SSH keys to invited machines. Updates are never downloaded silently: Nexus announces a new
 > version and installs only when you ask.
+
+## Reaching your machines through Twingate
+
+If you use [Twingate](https://www.twingate.com) instead of (or as well as) Tailscale, give each SSH machine a
+**Twingate address** in Settings: the address of the Resource that covers it in your Twingate network (for example
+`spark1.internal` or `10.0.0.5`). Nexus tries the LAN address first, then the Tailscale address, then the Twingate one,
+and shows a **TG** badge on the machine's card when it is connected that way.
+
+The Twingate client on this computer has to be installed and connected, and the Resource has to allow TCP port 22 (or
+the machine's SSH port). Login works as it does on the LAN: your SSH key, *Set up SSH key*, or ssh-agent. Nexus does
+not change anything in your Twingate network; the Share panel and invite codes are Tailscale only.
 
 ## Team chat and deconfliction
 
