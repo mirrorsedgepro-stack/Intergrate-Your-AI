@@ -156,6 +156,22 @@ impl App {
         *BAR.lock().unwrap() = caps;
     }
 
+    /// A phone's on-screen keyboard follows the frame's keyboard request, and putting it away and bringing it back
+    /// is slow and jarring. Hold the request through gaps of a moment (the keyboard moving from one text box to the
+    /// next, a pane being redrawn), so the keyboard only goes when nothing has wanted it for a while.
+    pub(super) fn steady_keyboard(&mut self) {
+        static LAST: std::sync::Mutex<Option<(egui::output::IMEOutput, f64)>> = std::sync::Mutex::new(None);
+        let now = self.ctx.input(|i| i.time);
+        let mut last = LAST.lock().unwrap();
+        match self.ctx.output(|o| o.ime) {
+            Some(ime) => *last = Some((ime, now)),
+            None => match *last {
+                Some((ime, at)) if now - at < 0.35 => { self.ctx.output_mut(|o| o.ime = Some(ime)); self.ctx.request_repaint_after(std::time::Duration::from_millis(120)); }
+                _ => *last = None,
+            },
+        }
+    }
+
     /// Taps on the edit bar, taken out of the input before egui sees them: a tap egui saw would be a tap outside
     /// the text box, which makes the box give up the keyboard and its selection before Copy or Cut could use it.
     pub(super) fn edit_bar_input(&mut self, raw: &mut egui::RawInput) {

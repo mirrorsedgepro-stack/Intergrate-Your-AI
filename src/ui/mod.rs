@@ -598,7 +598,7 @@ impl eframe::App for App {
             if self.ordered().is_empty() { self.draw_welcome(ui); } else { self.draw_panes(ui); }
         });
         self.draw_overlays();
-        if self.touch { self.draw_edit_bar(); }
+        if self.touch { self.draw_edit_bar(); self.steady_keyboard(); }
         self.draw_toasts();
         self.sync_clipboard();
         if let Some((path, at)) = self.screenshot.clone() {
