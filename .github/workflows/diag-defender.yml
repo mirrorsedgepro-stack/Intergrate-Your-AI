@@ -1,0 +1,50 @@
+name: Diagnose Defender
+# Temporary: scan a published Windows installer and its contents with current Microsoft Defender signatures,
+# with and without cloud-delivered protection, and print the detection names. Read-only; publishes nothing.
+on:
+  push:
+    branches: [diag-defender]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: v2.0.4
+    steps:
+      - name: Download and unpack the installer
+        shell: bash
+        run: |
+          mkdir -p dl/unpacked
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl --pattern '*.exe'
+          sha256sum dl/*.exe
+          7z x -y -odl/unpacked dl/*.exe > /dev/null || true
+          find dl -type f | head -50
+      - name: Scan
+        shell: pwsh
+        run: |
+          $mp = "$env:ProgramFiles\Windows Defender\MpCmdRun.exe"
+          & $mp -SignatureUpdate | Select-Object -Last 1
+          Get-MpComputerStatus | Select-Object AntivirusSignatureVersion, AMEngineVersion, AMProductVersion, RealTimeProtectionEnabled, AntivirusEnabled, IsTamperProtected | Format-List
+          Get-MpPreference | Select-Object MAPSReporting, SubmitSamplesConsent, CloudBlockLevel, DisableRealtimeMonitoring | Format-List
+          function Scan($label) {
+            "=== $label ==="
+            foreach ($f in Get-ChildItem dl -Recurse -File) {
+              $out = & $mp -Scan -ScanType 3 -File $f.FullName -DisableRemediation 2>&1
+              "--- $($f.FullName.Substring((Resolve-Path dl).Path.Length)) ($($f.Length) bytes)"
+              $out | Where-Object { $_ -match 'Threat|found|file|Resources' } | ForEach-Object { "    $_" }
+            }
+          }
+          Scan "local signatures"
+          try {
+            Set-MpPreference -MAPSReporting Advanced -SubmitSamplesConsent NeverSend -CloudBlockLevel High -CloudExtendedTimeout 50 -ErrorAction Stop
+            Get-MpPreference | Select-Object MAPSReporting, CloudBlockLevel | Format-List
+            Scan "cloud protection, block level High"
+            Set-MpPreference -CloudBlockLevel ZeroTolerance -ErrorAction Stop
+            Scan "cloud protection, block level ZeroTolerance"
+          } catch { "Could not turn on cloud protection: $_" }
+          "=== threats recorded ==="
+          Get-MpThreatDetection | Select-Object ThreatID, Resources, InitialDetectionTime | Format-List
+          Get-MpThreat | Select-Object ThreatName, SeverityID, CategoryID, Resources | Format-List
+          exit 0
