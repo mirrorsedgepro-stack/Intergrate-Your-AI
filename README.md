@@ -15,7 +15,7 @@ Download from [Releases](https://github.com/mirrorsedgepro-stack/Intergrate-Your
 | Linux x86_64 / arm64 (Debian, Ubuntu, DGX OS…) | `Nexus-x.y.z-linux-amd64.deb` / `…-linux-arm64.deb` | `sudo apt install ./Nexus-*.deb`. Other distros: run from source. |
 | Android 8.0+ (phones, tablets, Chromebooks) | `Nexus-x.y.z-android.apk` | Open the file on the device and allow your browser or file manager to install apps when Android asks. Nexus tells you when a new version is out and opens the release page. See [Android](#android). |
 
-**From source** (any OS, [Rust](https://rustup.rs) 1.85+):
+**From source** (any OS, [Rust](https://rustup.rs) 1.95+):
 
 ```
 cargo run --release

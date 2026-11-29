@@ -2,7 +2,7 @@
 name = "nexus-terminal"
 version = "2.1.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.95"
 description = "One terminal to orchestrate Claude, Antigravity, OpenClaw and shells across your machines (Windows, macOS, Linux, WSL)"
 authors = ["mirrorsedgepro-stack"]
 repository = "https://github.com/mirrorsedgepro-stack/Intergrate-Your-AI"
@@ -26,7 +26,9 @@ name = "nexus-mcp"
 path = "src/bin/nexus-mcp.rs"
 
 [dependencies]
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+# "clipboard" is what connects copy and paste to the system clipboard: without it egui keeps a private one that
+# only works inside Nexus.
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "x11", "wayland", "clipboard"] }
 # Colour glyphs (emoji) in the terminal and UI text.
 epaint = { version = "0.37", default-features = false, features = ["color_fonts"] }
 egui_extras = { version = "0.37", default-features = false, features = ["svg", "image"] }
