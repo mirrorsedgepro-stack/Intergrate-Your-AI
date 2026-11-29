@@ -613,7 +613,7 @@ impl App {
             }
         };
         #[cfg(target_os = "android")]
-        let text = crate::android::get_clipboard().filter(|t| t.len() <= 4 * 1024 * 1024);
+        let text = crate::android::get_clipboard().ok().flatten().filter(|t| t.len() <= 4 * 1024 * 1024);
         let data = text.and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).filter(|d| d["nexus"] == 1);
         let Some(data) = data else { self.toast_bad(if crate::platform::IS_ANDROID { "The clipboard doesn't hold a Nexus export: copy the exported text first" } else { "Not a Nexus export file" }); return };
         // Map a machine from the export onto one of ours: same id, else same address, else same name.

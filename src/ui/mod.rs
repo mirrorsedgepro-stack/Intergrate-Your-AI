@@ -539,6 +539,16 @@ impl App {
 impl eframe::App for App {
     #[cfg(target_os = "android")]
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) { self.android_input(raw); }
+    // Debug aid (NEXUS_INSETS=left,top,right,bottom in points): pretend system bars cover the window's edges, to see
+    // on a desktop what a phone's status bar, gesture bar and keyboard leave free.
+    #[cfg(not(target_os = "android"))]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        static FAKE: std::sync::OnceLock<Option<[f32; 4]>> = std::sync::OnceLock::new();
+        let fake = FAKE.get_or_init(|| { let v: Vec<f32> = std::env::var("NEXUS_INSETS").ok()?.split(',').filter_map(|x| x.trim().parse().ok()).collect(); <[f32; 4]>::try_from(v).ok() });
+        if let Some([left, top, right, bottom]) = *fake { raw.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 { left, right, top, bottom })); }
+        if self.touch { self.edit_bar_input(raw); }
+        raw.events.append(&mut self.pending_events);
+    }
     // The strips under the system bars are never painted by a panel: give them the window colour.
     #[cfg(target_os = "android")]
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] { BG.to_normalized_gamma_f32() }
@@ -563,6 +573,11 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // The Ui eframe hands over covers the whole window. On a phone part of that is under the status bar, the
+        // gesture bar and the on-screen keyboard: lay everything out in what they leave free.
+        let safe = ui.ctx().content_rect();
+        let mut inset;
+        let ui = if ui.max_rect() == safe { ui } else { inset = ui.new_child(egui::UiBuilder::new().max_rect(safe)); &mut inset };
         self.measure_font();
         self.set_compact(ui.ctx().content_rect().width() < touch::COMPACT_WIDTH);
         self.handle_keyboard();
@@ -583,6 +598,7 @@ impl eframe::App for App {
             if self.ordered().is_empty() { self.draw_welcome(ui); } else { self.draw_panes(ui); }
         });
         self.draw_overlays();
+        if self.touch { self.draw_edit_bar(); }
         self.draw_toasts();
         self.sync_clipboard();
         if let Some((path, at)) = self.screenshot.clone() {
@@ -683,7 +699,9 @@ pub fn icon_btn_c(ui: &mut egui::Ui, name: &str, tip: &str, color: Color32, size
 /// A button with a line icon and a label.
 pub fn icon_text_btn(ui: &mut egui::Ui, name: &str, text: &str, framed: bool) -> egui::Response {
     let galley = ui.painter().layout_no_wrap(text.to_string(), FontId::proportional(13.0), TEXT);
-    let pad = if framed { Vec2::new(9.0, 5.0) } else { Vec2::new(4.0, 4.0) };
+    // Where the surrounding UI is sized for fingers (interact_size is raised there), so is this.
+    let tall = (ui.spacing().interact_size.y - 24.0).max(0.0) / 2.0;
+    let pad = if framed { Vec2::new(9.0 + tall / 2.0, 5.0 + tall) } else { Vec2::new(4.0, 4.0) };
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(14.0 + 6.0 + galley.size().x, galley.size().y.max(14.0)) + pad * 2.0, egui::Sense::click());
     if framed || resp.hovered() { ui.painter().rect(rect, 8.0, if resp.hovered() { PANEL3 } else { PANEL2 }, egui::Stroke::new(1.0, if framed { LINE2 } else { Color32::TRANSPARENT }), egui::StrokeKind::Inside); }
     egui::Image::new(icon_src(name)).tint(TEXT2).paint_at(ui, egui::Rect::from_min_size(egui::pos2(rect.left() + pad.x, rect.center().y - 7.0), Vec2::splat(14.0)));

@@ -46,7 +46,16 @@ pub fn insets() -> (f32, f32, f32, f32) {
     let (mut l, mut t, mut rt, mut b) = (r.left.max(0), r.top.max(0), (w - r.right).max(0), (h - r.bottom).max(0));
     // From Android 15 the window is drawn edge to edge and no longer resized for the bars or the keyboard, so the
     // content rectangle is the whole window: ask the system what is covered and keep the larger answer per edge.
-    if let Some((wl, wt, wr, wb)) = window_insets() { (l, t, rt, b) = (l.max(wl), t.max(wt), rt.max(wr), b.max(wb)); }
+    match window_insets() {
+        Some((wl, wt, wr, wb)) => (l, t, rt, b) = (l.max(wl), t.max(wt), rt.max(wr), b.max(wb)),
+        // The system couldn't be asked. On Android 15 and newer the bars are then certainly over the window: keep
+        // clear of a usual status bar and gesture bar rather than draw the title bar underneath.
+        None if t == 0 && app.config().sdk_version() >= 35 => {
+            let scale = app.config().density().map_or(2.5, |dpi| dpi as f32 / 160.0);
+            (t, b) = ((48.0 * scale) as i32, b.max((24.0 * scale) as i32));
+        }
+        None => {}
+    }
     // Never give up more than most of the window: the terminal has to stay usable whatever the system reports.
     if l + rt > w * 3 / 4 || t + b > h * 3 / 4 { return none; }
     (l as f32, t as f32, rt as f32, b as f32)
@@ -121,8 +130,19 @@ pub fn set_clipboard(text: &str) -> bool {
     }).unwrap_or(false)
 }
 
-/// The text on the system clipboard (Android only hands it to the app in front).
-pub fn get_clipboard() -> Option<String> {
+/// For Settings: what the system says about the screen, to tell from a screenshot why a layout is off.
+pub fn diagnostics() -> String {
+    let Some(app) = APP.lock().unwrap().clone() else { return String::new() };
+    let r = app.content_rect();
+    let (w, h) = app.native_window().map_or((0, 0), |win| (win.width(), win.height()));
+    let sys = window_insets().map_or("unavailable".to_string(), |(l, t, r, b)| format!("{l} {t} {r} {b}"));
+    let (l, t, rt, b) = insets();
+    format!("Android API {} · window {w}x{h} · content {} {} {} {} · system insets {sys} · used {l} {t} {rt} {b} · clipboard {}",
+        app.config().sdk_version(), r.left, r.top, r.right, r.bottom, if get_clipboard().is_ok() { "ok" } else { "unavailable" })
+}
+
+/// The text on the system clipboard (Android only hands it to the app in front). Err: the clipboard couldn't be asked.
+pub fn get_clipboard() -> Result<Option<String>, ()> {
     with_activity(|env, activity| {
         let cm = clipboard(env, activity)?;
         if cm.is_null() { return Ok(None); }
@@ -137,7 +157,7 @@ pub fn get_clipboard() -> Option<String> {
         if text.is_null() { return Ok(None); }
         let text = env.cast_local::<JString>(text)?;
         Ok(Some(text.try_to_string(env)?).filter(|t| !t.is_empty()))
-    }).flatten()
+    }).ok_or(())
 }
 
 /// Open a web link in the browser. The caller has already checked that it is one.

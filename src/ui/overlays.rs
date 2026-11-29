@@ -487,15 +487,33 @@ impl App {
         let mut todo = Do::None;
         let esc = self.dialogs.is_empty() && self.ctx.input(|i| i.key_pressed(Key::Escape));
         let screen = self.ctx.content_rect();
-        egui::Modal::new(egui::Id::unique("settings")).frame(modal_frame()).show(&self.ctx, |ui| {
-            // A phone: nearly the whole width, rows of fields wrap, and no field is wider than the dialog.
-            let compact = self.compact;
-            let width = 760.0f32.min(screen.width() - if compact { 44.0 } else { 60.0 });
-            let fmax = width - 36.0;
+        egui::Modal::new(egui::Id::unique("settings")).frame(if self.compact { modal_frame().inner_margin(12) } else { modal_frame() }).show(&self.ctx, |ui| {
+            // A phone: nearly the whole screen, one field per line, and the rarely needed ones folded away.
+            let (compact, touch) = (self.compact, self.touch);
+            let width = 760.0f32.min(screen.width() - if compact { 30.0 } else { 60.0 });
+            // The widest a field may be: the dialog, less a machine card's padding and the field's own.
+            let fmax = width - if compact { 20.0 } else { 36.0 };
             let row = |ui: &mut egui::Ui, add: &mut dyn FnMut(&mut egui::Ui)| { if compact { ui.vertical(|ui| add(ui)); } else { ui.horizontal(|ui| add(ui)); } };
             ui.set_width(width);
+            // Fingers need bigger targets than a mouse pointer.
+            if touch {
+                let sp = ui.spacing_mut();
+                sp.interact_size.y = 40.0;
+                sp.button_padding = Vec2::new(12.0, 9.0);
+                sp.item_spacing.y = 8.0;
+                sp.icon_width = 20.0;
+                sp.combo_width = 120.0;
+            }
+            // On a phone every text field takes the full width and is tall enough to tap.
+            let entry = move |ui: &mut egui::Ui, s: &mut String, hint: &str, mono: bool, w: f32| -> egui::Response {
+                let mut t = egui::TextEdit::singleline(s).hint_text(hint).desired_width(if compact { ui.available_width().min(fmax) } else { w.min(fmax) });
+                if mono { t = t.font(egui::TextStyle::Monospace); }
+                if touch { t = t.margin(egui::Margin::symmetric(10, 10)); }
+                ui.add(t)
+            };
             ui.horizontal(|ui| { ui.label(RichText::new("Settings").size(16.0).family(medium())); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if icon_btn(ui, "x", "Close").clicked() { todo = Do::Cancel; } }); });
-            egui::ScrollArea::vertical().max_height(screen.height() - 190.0).min_scrolled_height((screen.height() - 190.0).max(120.0)).show(ui, |ui| {
+            let room = screen.height() - if compact { 150.0 } else { 190.0 } - 2.0 * touch::edit_bar_height(touch);
+            egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room.max(120.0)).show(ui, |ui| {
                 section(ui, "Machines");
                 let ssh_count = st.draft.machines.iter().filter(|m| m.is_ssh()).count();
                 for (idx, m) in st.draft.machines.iter_mut().enumerate() {
@@ -505,32 +523,60 @@ impl App {
                         ui.horizontal(|ui| {
                             logo_img(ui, self.machine_icon(m), 18.0);
                             ui.label(RichText::new(&m.name).strong());
-                            ui.label(dim(if ssh { "ssh · linux".to_string() } else if m.is_wsl() { format!("wsl · {}", m.distro) } else { "this computer".to_string() }).size(11.0));
+                            ui.label(dim(if ssh { "ssh · linux".to_string() } else if m.is_wsl() { format!("wsl · {}", m.distro) } else if IS_ANDROID { "this device".to_string() } else { "this computer".to_string() }).size(11.0));
                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if ssh && ssh_count > 1 && ui.add(egui::Button::new(RichText::new("Remove").color(BAD)).frame(false)).clicked() { todo = Do::Remove(idx); } });
                         });
-                        row(ui, &mut |ui| {
-                            field(ui, "Name", |ui| { ui.add(egui::TextEdit::singleline(&mut m.name).desired_width(200.0f32.min(fmax))); });
+                        let look = |ui: &mut egui::Ui, m: &mut Machine| {
                             field(ui, "Accent", |ui| { let c = hex(&m.color); let mut rgb = [c.r(), c.g(), c.b()]; if ui.color_edit_button_srgb(&mut rgb).changed() { m.color = to_hex(Color32::from_rgb(rgb[0], rgb[1], rgb[2])); } });
                             field(ui, "Icon", |ui| {
                                 egui::ComboBox::from_id_salt(("icon", idx)).selected_text(match m.icon.as_str() { "windows" => "Windows", "linux" => "Linux", "nvidia" => "NVIDIA", _ => "Auto" }).show_ui(ui, |ui| {
                                     for (v, l) in [("", "Auto"), ("windows", "Windows"), ("linux", "Linux"), ("nvidia", "NVIDIA")] { ui.selectable_value(&mut m.icon, v.to_string(), l); }
                                 });
                             });
-                        });
-                        if !ssh { return; }
-                        let mono = |s: &mut String, hint: &str, w: f32, ui: &mut egui::Ui| { let r = ui.add(egui::TextEdit::singleline(s).hint_text(hint).font(egui::TextStyle::Monospace).desired_width(w.min(fmax))); if r.changed() { *s = s.trim().to_string(); } };
-                        row(ui, &mut |ui| {
-                            field(ui, "User", |ui| mono(&mut m.user, "from ~/.ssh/config", 150.0, ui));
+                        };
+                        if compact {
+                            field(ui, "Name", |ui| { entry(ui, &mut m.name, "", false, 200.0); });
+                            if !ssh { ui.horizontal(|ui| look(ui, m)); return; }
+                        } else {
+                            ui.horizontal(|ui| { field(ui, "Name", |ui| { entry(ui, &mut m.name, "", false, 200.0); }); look(ui, m); });
+                            if !ssh { return; }
+                        }
+                        let mono = |s: &mut String, hint: &str, w: f32, ui: &mut egui::Ui| { if entry(ui, s, hint, true, w).changed() { *s = s.trim().to_string(); } };
+                        // The port: a number to drag with a mouse, a box to type in on a touch screen.
+                        let port = |ui: &mut egui::Ui, m: &mut Machine| {
+                            let mut p = if m.port == 0 { 22 } else { m.port };
+                            if touch {
+                                let mut text = p.to_string();
+                                if ui.add(egui::TextEdit::singleline(&mut text).font(egui::TextStyle::Monospace).desired_width(90.0).margin(egui::Margin::symmetric(10, 10))).changed() {
+                                    text.retain(|c| c.is_ascii_digit());
+                                    m.port = text.parse::<u32>().ok().filter(|n| (1..=65535).contains(n)).map_or(22, |n| n as u16);
+                                }
+                            } else if ui.add(egui::DragValue::new(&mut p).range(1..=65535)).changed() { m.port = p; }
+                        };
+                        if compact {
                             field(ui, "Host / IP", |ui| mono(&mut m.host, "192.168.1.50 or linuxbox.local", 260.0, ui));
-                            field(ui, "Port", |ui| { let mut p = if m.port == 0 { 22 } else { m.port }; if ui.add(egui::DragValue::new(&mut p).range(1..=65535)).changed() { m.port = p; } });
-                        });
-                        field(ui, "Tailscale address (optional; used when the LAN address can't be reached. Filled in automatically by Share)", |ui| mono(&mut m.ts_host, "spark1.tail1234.ts.net", 480.0, ui));
-                        field(ui, "Private key (optional; default tries ~/.ssh/id_ed25519, id_ecdsa, id_rsa, then ssh-agent)", |ui| mono(&mut m.key_path, "~/.ssh/id_ed25519", 480.0, ui));
-                        field(ui, "Jump host (optional, like ssh -J; blank uses ProxyJump from ~/.ssh/config)", |ui| mono(&mut m.jump, "user@bastion.example.com:22", 480.0, ui));
+                            field(ui, if IS_ANDROID { "User" } else { "User (blank: from ~/.ssh/config)" }, |ui| mono(&mut m.user, "user name on that machine", 150.0, ui));
+                            ui.horizontal(|ui| { field(ui, "Port", |ui| port(ui, m)); look(ui, m); });
+                            let extra = [&m.ts_host, &m.key_path, &m.jump].iter().filter(|s| !s.is_empty()).count();
+                            egui::CollapsingHeader::new(RichText::new(if extra > 0 { format!("More options ({extra} set)") } else { "More options".to_string() }).color(TEXT2)).id_salt(("more", idx)).show(ui, |ui| {
+                                field(ui, "Tailscale address (used when the address above can't be reached)", |ui| mono(&mut m.ts_host, "spark1.tail1234.ts.net", 480.0, ui));
+                                if !IS_ANDROID { field(ui, "Private key (default: ~/.ssh/id_ed25519, id_ecdsa, id_rsa, then ssh-agent)", |ui| mono(&mut m.key_path, "~/.ssh/id_ed25519", 480.0, ui)); }
+                                field(ui, "Jump host (like ssh -J)", |ui| mono(&mut m.jump, "user@bastion.example.com:22", 480.0, ui));
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                field(ui, "User", |ui| mono(&mut m.user, "from ~/.ssh/config", 150.0, ui));
+                                field(ui, "Host / IP", |ui| mono(&mut m.host, "192.168.1.50 or linuxbox.local", 260.0, ui));
+                                field(ui, "Port", |ui| port(ui, m));
+                            });
+                            field(ui, "Tailscale address (optional; used when the LAN address can't be reached. Filled in automatically by Share)", |ui| mono(&mut m.ts_host, "spark1.tail1234.ts.net", 480.0, ui));
+                            field(ui, "Private key (optional; default tries ~/.ssh/id_ed25519, id_ecdsa, id_rsa, then ssh-agent)", |ui| mono(&mut m.key_path, "~/.ssh/id_ed25519", 480.0, ui));
+                            field(ui, "Jump host (optional, like ssh -J; blank uses ProxyJump from ~/.ssh/config)", |ui| mono(&mut m.jump, "user@bastion.example.com:22", 480.0, ui));
+                        }
                         ui.horizontal_wrapped(|ui| {
                             if icon_text_btn(ui, "plug", "Test connection", true).clicked() { todo = Do::Test(m.id.clone()); }
                             if icon_text_btn(ui, "key", "Set up SSH key", true).clicked() { todo = Do::Key(m.id.clone()); }
-                            if icon_text_btn(ui, "box", "Install tmux / Claude / Antigravity / OpenClaw", true).clicked() { todo = Do::Bootstrap(m.id.clone()); }
+                            if icon_text_btn(ui, "box", if compact { "Install tools" } else { "Install tmux / Claude / Antigravity / OpenClaw" }, true).on_hover_text("tmux, Claude, Antigravity, OpenClaw").clicked() { todo = Do::Bootstrap(m.id.clone()); }
                             if icon_text_btn(ui, "bell", "Enable Claude alerts", true).clicked() { todo = Do::Alerts(m.id.clone()); }
                         });
                         match st.probe_out.get(&m.id) {
@@ -549,10 +595,10 @@ impl App {
                 row(ui, &mut |ui| {
                     field(ui, "Font size", |ui| { ui.add(egui::DragValue::new(&mut d.appearance.font_size).range(9.0..=28.0).speed(0.25)); });
                     field(ui, "Line height", |ui| { ui.add(egui::DragValue::new(&mut d.appearance.line_height).range(1.0..=2.0).speed(0.01)); });
-                    field(ui, "Font family", |ui| { ui.add(egui::TextEdit::singleline(&mut d.appearance.font_family).font(egui::TextStyle::Monospace).desired_width(440.0f32.min(fmax))); });
+                    field(ui, "Font family", |ui| { entry(ui, &mut d.appearance.font_family, "", true, 440.0); });
                 });
                 row(ui, &mut |ui| {
-                    field(ui, "Your name in team chat", |ui| { ui.add(egui::TextEdit::singleline(&mut d.collab.name).hint_text(self.team.ts_user.as_ref().map_or("from Tailscale", |u| u.name.as_str())).desired_width(240.0f32.min(fmax))); });
+                    field(ui, "Your name in team chat", |ui| { entry(ui, &mut d.collab.name, self.team.ts_user.as_ref().map_or("from Tailscale", |u| u.name.as_str()), false, 240.0); });
                     field(ui, "Team chat lives on", |ui| {
                         let hubs: Vec<(String, String)> = d.machines.iter().filter(|m| m.is_ssh()).filter_map(|m| { let h = self.host_of(&m.id); (!h.is_empty()).then(|| (h.clone(), format!("{} ({h})", m.name))) }).collect();
                         let cur = hubs.iter().find(|(h, _)| *h == d.collab.hub).map_or("Auto (first SSH machine by hostname)".to_string(), |x| x.1.clone());
@@ -567,7 +613,7 @@ impl App {
                 switch(ui, &mut d.collab.announce, "Post in team chat when I start an agent on a shared machine");
                 field(ui, "Phone alerts: an ntfy topic address (ntfy.sh or your own server). Told when an agent finishes or needs you while Nexus isn't in front. Anyone who knows the address can read the alerts, so pick a long random topic.", |ui| {
                     row(ui, &mut |ui| {
-                        ui.add(egui::TextEdit::singleline(&mut d.push.url).hint_text("https://ntfy.sh/nexus-7f3k2m9x1q").font(egui::TextStyle::Monospace).desired_width(420.0f32.min(fmax)));
+                        entry(ui, &mut d.push.url, "https://ntfy.sh/nexus-7f3k2m9x1q", true, 420.0);
                         if ui.add_enabled(!d.push.url.trim().is_empty(), egui::Button::new("Send a test")).clicked() { todo = Do::PushTest(d.push.url.trim().to_string()); }
                     });
                 });
@@ -584,6 +630,8 @@ impl App {
                         if ui.small_button("Copy").clicked() { ui.ctx().copy_text(cmd); }
                     });
                 }
+                #[cfg(target_os = "android")]
+                { ui.add_space(6.0); ui.label(RichText::new(crate::android::diagnostics()).size(10.5).color(TEXT3)); }
                 switch(ui, &mut d.offline, "Offline / air-gapped mode: no update checks, no internet installers (tools install from ~/.nexus/offline/ on each machine)");
             });
             ui.add_space(8.0);

@@ -339,7 +339,8 @@ impl App {
     pub(super) fn draw_welcome(&mut self, ui: &mut egui::Ui) {
         let mut todo: Vec<Act> = Vec::new();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            let width = ui.available_width().min(820.0);
+            // A phone: a margin either side, so the cards don't run into the screen's edges.
+            let width = (ui.available_width() - if self.compact { 24.0 } else { 0.0 }).min(820.0);
             ui.vertical_centered(|ui| {
                 ui.set_max_width(width);
                 ui.add_space(if self.compact { 16.0 } else { 40.0 });
@@ -356,6 +357,8 @@ impl App {
                             let sub = if m.is_ssh() { if m.host.is_empty() { "not configured".to_string() } else { format!("{}{}", if m.user.is_empty() { String::new() } else { format!("{}@", m.user) }, m.host) } }
                                 else if m.is_wsl() { format!("WSL · {}", m.distro) } else if IS_ANDROID { "this device · Android".to_string() } else { format!("this computer · {}", os_label(&m.os)) };
                             ui.label(dim(sub));
+                            // With no sidebar in sight, this is the way to a machine's address, key and tools.
+                            if self.compact { ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if icon_btn_c(ui, "gear", "Machine settings", TEXT2, 17.0).clicked() { todo.push(act(App::open_settings)); } }); }
                         });
                         ui.horizontal_wrapped(|ui| {
                             for p in self.cfg.presets_for(&m) {
@@ -372,11 +375,20 @@ impl App {
                 }
                 if let Some(u) = self.cfg.machines.iter().find(|m| m.is_ssh() && m.host.is_empty() && m.ts_host.is_empty()) {
                     egui::Frame::new().fill(tint(WARN, 0.1)).corner_radius(10).inner_margin(10).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new(&u.name).strong());
-                            ui.label("needs an address before it can be used.");
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if ui.button("Set it up").clicked() { todo.push(act(App::open_settings)); } });
-                        });
+                        ui.set_width(ui.available_width());
+                        if self.compact {
+                            // A phone: the sentence wraps and the button gets a line of its own.
+                            ui.vertical(|ui| {
+                                ui.horizontal_wrapped(|ui| { ui.label(RichText::new(&u.name).strong()); ui.label("needs an address before it can be used."); });
+                                if ui.add(egui::Button::new("Set it up").min_size(Vec2::new(0.0, 36.0))).clicked() { todo.push(act(App::open_settings)); }
+                            });
+                        } else {
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(&u.name).strong());
+                                ui.label("needs an address before it can be used.");
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { if ui.button("Set it up").clicked() { todo.push(act(App::open_settings)); } });
+                            });
+                        }
                     });
                 }
                 ui.add_space(14.0);

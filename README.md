@@ -43,7 +43,8 @@ unfolded phones wide enough get the desktop layout).
 - **Touch:** drag to scroll, tap to type, press and hold to select (keep the finger down and move to extend); lifting
   it opens the menu with Copy, Paste and, on a web link, Open link. A row of keys above the keyboard has what on-screen
   keyboards lack: Esc, Tab, arrows, Ctrl and Alt (they apply to the next key), Paste, and a button to put the
-  keyboard away. Back closes whatever is open, or shows the machine list.
+  keyboard away. Back closes whatever is open, or shows the machine list. In a text box (settings, search, chat)
+  a bar above the keyboard has Paste, Copy, Cut, Select all and Done.
 - **Connecting to a machine:** Android has no `ssh` programs, so **Set up SSH key** works inside Nexus: it makes a
   key for the device (kept in the app's private storage), asks for the machine's password once, signs in with it and
   adds the key to `~/.ssh/authorized_keys`. The password is not saved. *Copy this device's public key* (machine
@@ -224,7 +225,9 @@ scripts/package-android.sh   # dist/Nexus-<version>-android.apk, and the .aab fo
 Useful when working on the UI: `NEXUS_SCREENSHOT=shot.png cargo run` saves a picture of the window three seconds after
 start and quits (`NEXUS_OPEN=palette|settings|share|team|composer|workspaces|fleet|prompts|replay` opens that view first;
 `NEXUS_CONFIG_DIR=<folder>` uses a config other than your own). It works under `xvfb-run`.
-`NEXUS_WINDOW=412x892 NEXUS_TOUCH=1` shows the phone layout and touch controls on a desktop.
+`NEXUS_WINDOW=412x892 NEXUS_TOUCH=1` shows the phone layout and touch controls on a desktop. Add
+`NEXUS_INSETS=0,40,0,300` (left, top, right, bottom, in points) to pretend a status bar and an on-screen keyboard cover
+the window's edges.
 
 `scripts/ui-drive.py` (Linux, needs `python-xlib`) sends real mouse and keyboard events to a copy of Nexus running under
 Xvfb and takes screenshots, for checking that controls respond: `python3 scripts/ui-drive.py :97 focus click:150,335 shot:out.png`.
