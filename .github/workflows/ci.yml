@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, android]   # android: the Android app lives on this branch now that main is the Electron app
   pull_request:
 
 permissions:
