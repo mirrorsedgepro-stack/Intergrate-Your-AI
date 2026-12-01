@@ -250,6 +250,9 @@ pub struct App {
     pub sticky_alt: bool,
     /// The on-screen keyboard was put away with the keys row (a tap on the terminal brings it back).
     pub kb_hidden: bool,
+    /// A tap in the terminal: bring the on-screen keyboard back even if the app already asked for it (the system's
+    /// Back gesture puts it away without telling the app).
+    pub kb_poke: bool,
     /// The web link under the last long press, offered at the top of the menu it opens.
     pub link_at_press: Option<String>,
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
@@ -274,7 +277,7 @@ impl App {
             t_activity: 0, t_stats: now_ms(), t_refresh: now_ms(), t_heartbeat: now_ms(), persist_at: None, save_at: None, stats_busy: false,
             screenshot: std::env::var_os("NEXUS_SCREENSHOT").map(|p| (p.into(), now_ms() + 3000)), typed: false,
             // NEXUS_TOUCH=1: try the touch controls on a desktop.
-            compact: false, touch: crate::platform::IS_ANDROID || std::env::var_os("NEXUS_TOUCH").is_some(), drawer: false, sticky_ctrl: false, sticky_alt: false, kb_hidden: false, link_at_press: None, pending_events: vec![],
+            compact: false, touch: crate::platform::IS_ANDROID || std::env::var_os("NEXUS_TOUCH").is_some(), drawer: false, sticky_ctrl: false, sticky_alt: false, kb_hidden: false, kb_poke: false, link_at_press: None, pending_events: vec![],
         };
         app.apply_font();
         app.boot();

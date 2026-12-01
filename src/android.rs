@@ -1,7 +1,8 @@
 //! Android: the entry point, the screen area that system bars and the on-screen keyboard leave free, and the two
 //! system services Nexus needs that have no native API (the clipboard, and opening a link), reached through JNI.
 //!
-//! The app is a NativeActivity: one shared library and no Java code of its own.
+//! The app is a NativeActivity: one shared library. Its only Java is NexusActivity (packaging/android/java), the
+//! text field the on-screen keyboard types into; `set_keyboard` and `take_typed` talk to it.
 use android_activity::AndroidApp;
 use jni::objects::{JObject, JString, JValue};
 use jni::{jni_sig, jni_str};
@@ -137,8 +138,9 @@ pub fn diagnostics() -> String {
     let (w, h) = app.native_window().map_or((0, 0), |win| (win.width(), win.height()));
     let sys = window_insets().map_or("unavailable".to_string(), |(l, t, r, b)| format!("{l} {t} {r} {b}"));
     let (l, t, rt, b) = insets();
-    format!("Android API {} · window {w}x{h} · content {} {} {} {} · system insets {sys} · used {l} {t} {rt} {b} · clipboard {}",
-        app.config().sdk_version(), r.left, r.top, r.right, r.bottom, if get_clipboard().is_ok() { "ok" } else { "unavailable" })
+    format!("Android API {} · window {w}x{h} · content {} {} {} {} · system insets {sys} · used {l} {t} {rt} {b} · clipboard {} · keyboard: {}",
+        app.config().sdk_version(), r.left, r.top, r.right, r.bottom, if get_clipboard().is_ok() { "ok" } else { "unavailable" },
+        keyboard_state().unwrap_or_else(|| "no text field".into()))
 }
 
 /// The text on the system clipboard (Android only hands it to the app in front). Err: the clipboard couldn't be asked.
@@ -158,6 +160,39 @@ pub fn get_clipboard() -> Result<Option<String>, ()> {
         let text = env.cast_local::<JString>(text)?;
         Ok(Some(text.try_to_string(env)?).filter(|t| !t.is_empty()))
     }).ok_or(())
+}
+
+/// Does the activity have the on-screen keyboard's text field (NexusActivity)? Asked once.
+pub fn has_typing() -> bool {
+    static HAS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HAS.get_or_init(|| keyboard_state().is_some())
+}
+
+/// Show or hide the on-screen keyboard.
+pub fn set_keyboard(show: bool) {
+    if !has_typing() { return; }
+    with_activity(|env, activity| { env.call_method(activity, jni_str!("setKeyboard"), jni_sig!("(Z)V"), &[JValue::Bool(show.into())])?; Ok(()) });
+}
+
+/// What the on-screen keyboard typed since the last call: text, with '\u{8}' for a backspace, '\r' for Enter and
+/// '\u{7f}' for a forward delete.
+pub fn take_typed() -> Option<String> {
+    if !has_typing() { return None; }
+    with_activity(|env, activity| {
+        let text = env.call_method(activity, jni_str!("takeTyped"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if text.is_null() { return Ok(None); }
+        let text = env.cast_local::<JString>(text)?;
+        Ok(Some(text.try_to_string(env)?))
+    }).flatten()
+}
+
+fn keyboard_state() -> Option<String> {
+    with_activity(|env, activity| {
+        let text = env.call_method(activity, jni_str!("keyboardState"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        if text.is_null() { return Ok(None); }
+        let text = env.cast_local::<JString>(text)?;
+        Ok(Some(text.try_to_string(env)?))
+    }).flatten()
 }
 
 /// Open a web link in the browser. The caller has already checked that it is one.

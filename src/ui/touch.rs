@@ -67,6 +67,21 @@ fn key_cap(ui: &mut egui::Ui, label: &str, on: bool) -> egui::Response {
     resp
 }
 
+/// What the on-screen keyboard typed (see `android::take_typed`), as input events: runs of text, and key presses
+/// for backspace, Enter and forward delete.
+#[cfg_attr(not(any(target_os = "android", test)), allow(dead_code))]
+pub fn typed_events(typed: &str) -> Vec<egui::Event> {
+    let mut events = Vec::new();
+    let mut text = String::new();
+    for c in typed.chars() {
+        let key = match c { '\u{8}' => Key::Backspace, '\r' | '\n' => Key::Enter, '\u{7f}' => Key::Delete, _ => { text.push(c); continue } };
+        if !text.is_empty() { events.push(egui::Event::Text(std::mem::take(&mut text))); }
+        for pressed in [true, false] { events.push(egui::Event::Key { key, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::default() }); }
+    }
+    if !text.is_empty() { events.push(egui::Event::Text(text)); }
+    events
+}
+
 impl App {
     pub(super) fn set_compact(&mut self, compact: bool) {
         self.compact = compact;
@@ -128,6 +143,7 @@ impl App {
         }
         self.edit_bar_input(raw);
         raw.events.append(&mut self.pending_events);
+        if let Some(typed) = crate::android::take_typed() { raw.events.extend(typed_events(&typed)); }
     }
 
     /// On a touch screen a text box has no Ctrl+V and no right click: while one has the keyboard, a bar along the
@@ -170,6 +186,26 @@ impl App {
                 _ => *last = None,
             },
         }
+        drop(last);
+        let (wanted, poke) = (self.ctx.output(|o| o.ime.is_some()), std::mem::take(&mut self.kb_poke));
+        // On Android the app shows and hides the keyboard itself, against its own text field (NexusActivity), and
+        // only when what it wants changes: the windowing library would hide and show it again to reset a text box,
+        // and asks the system in a way some keyboards answer by closing.
+        #[cfg(target_os = "android")]
+        if crate::android::has_typing() {
+            use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+            static SHOWN: AtomicBool = AtomicBool::new(false);
+            static FOCUSED: AtomicBool = AtomicBool::new(true);
+            // Coming back to the app, the system has put the keyboard away: ask again.
+            let focused = self.ctx.input(|i| i.focused);
+            let back = focused && !FOCUSED.swap(focused, Relaxed);
+            if SHOWN.swap(wanted, Relaxed) != wanted || (wanted && (poke || back)) { crate::android::set_keyboard(wanted); }
+            self.ctx.output_mut(|o| o.ime = None);
+            // What is typed wakes the app; should a keyboard's wake-up not arrive, this collects it anyway.
+            if wanted { self.ctx.request_repaint_after(std::time::Duration::from_millis(100)); }
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = (wanted, poke);
     }
 
     /// Taps on the edit bar, taken out of the input before egui sees them: a tap egui saw would be a tap outside
@@ -237,6 +273,18 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_text_becomes_text_and_keys() {
+        let got = typed_events("ls -la\rab\u{8}\u{8}é\u{7f}");
+        let short: Vec<String> = got.iter().map(|e| match e {
+            egui::Event::Text(t) => format!("T:{t}"),
+            egui::Event::Key { key, pressed, .. } => format!("{}{}", if *pressed { "+" } else { "-" }, key.name()),
+            _ => "?".into(),
+        }).collect();
+        assert_eq!(short, ["T:ls -la", "+Enter", "-Enter", "T:ab", "+Backspace", "-Backspace", "+Backspace", "-Backspace", "T:é", "+Delete", "-Delete"]);
+        assert!(typed_events("").is_empty());
+    }
 
     #[test]
     fn sticky_ctrl_and_alt_make_the_bytes_a_keyboard_would() {

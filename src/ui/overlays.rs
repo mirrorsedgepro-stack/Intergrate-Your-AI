@@ -716,7 +716,7 @@ impl App {
             });
         }).response;
         let outside = self.ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.rect.contains(p)));
-        let close = run.is_some() || (outside && now_ms() - menu.opened > 150) || self.ctx.input(|i| i.key_pressed(Key::Escape)) || !self.win_focused;
+        let close = run.is_some() || (outside && now_ms() - menu.opened > 150) || self.ctx.input(|i| i.key_pressed(Key::Escape)) || !(self.win_focused || IS_ANDROID);
         if let Some(a) = run { a(self); }
         if !close && self.menu.is_none() { self.menu = Some(menu); }
     }

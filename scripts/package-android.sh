@@ -7,7 +7,8 @@
 #
 # Needs the Android SDK (build-tools and one platform) and NDK, found through ANDROID_HOME / ANDROID_SDK_ROOT and
 # ANDROID_NDK_HOME / ANDROID_NDK_LATEST_HOME (GitHub's Linux and macOS runners have all of it), plus a JDK for the
-# signing tools. No Gradle: the app is a single shared library, packaged with aapt2, zipalign and apksigner. The
+# signing tools and javac. No Gradle: the app is a shared library and one small Java class (packaging/android/java),
+# packaged with javac, d8, aapt2, zipalign and apksigner. The
 # bundle is made by Google's bundletool: BUNDLETOOL names its jar, otherwise the pinned release is downloaded from
 # github.com/google/bundletool and checked against its SHA-256.
 #
@@ -69,7 +70,13 @@ done
 "$tools/aapt2" compile --dir packaging/android/res -o "$out/res.zip"
 "$tools/aapt2" link -o "$out/unaligned.apk" -I "$platform_jar" --manifest packaging/android/AndroidManifest.xml \
   --version-code "$version_code" --version-name "$version" --min-sdk-version "$min_sdk" --target-sdk-version "$target_sdk" "$out/res.zip"
-(cd "$out/apk" && zip -q -r -9 ../unaligned.apk lib)
+# The app's one Java class (typing from the on-screen keyboard), compiled against the platform and turned into dex.
+mkdir -p "$out/classes" "$out/dex"
+javac -Xlint:-options -source 8 -target 8 -bootclasspath "$platform_jar" -d "$out/classes" $(find packaging/android/java -name '*.java')
+"$tools/d8" --release --lib "$platform_jar" --min-api "$min_sdk" --output "$out/dex" $(find "$out/classes" -name '*.class')
+[ -f "$out/dex/classes.dex" ] || { echo "d8 made no classes.dex" >&2; exit 1; }
+cp "$out/dex/classes.dex" "$out/apk/classes.dex"
+(cd "$out/apk" && zip -q -r -9 ../unaligned.apk lib classes.dex)
 "$tools/zipalign" -f 4 "$out/unaligned.apk" "$out/aligned.apk"
 
 apk="dist/Nexus-$version-android.apk"
@@ -103,6 +110,7 @@ mkdir -p "$out/base/manifest"
 unzip -q "$out/proto.apk" -d "$out/base"
 mv "$out/base/AndroidManifest.xml" "$out/base/manifest/AndroidManifest.xml"
 cp -R "$out/apk/lib" "$out/base/lib"
+mkdir -p "$out/base/dex" && cp "$out/dex/classes.dex" "$out/base/dex/classes.dex"
 (cd "$out/base" && zip -q -r ../base.zip .)
 # The libraries stay compressed and are unpacked at install, as in the APK (the manifest asks for that).
 printf '%s\n' '{"optimizations":{"uncompressNativeLibraries":{"enabled":false}}}' > "$out/BundleConfig.json"

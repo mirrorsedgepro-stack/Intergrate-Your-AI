@@ -160,7 +160,7 @@ impl App {
         let now = now_ms();
         let widget = egui::Id::unique(("term", i));
         let resp = ui.interact(body, widget, egui::Sense::click_and_drag());
-        let owns_kb = is_focus && !self.overlay_open() && self.menu.is_none() && self.win_focused && !self.text_has_focus();
+        let owns_kb = is_focus && !self.overlay_open() && self.menu.is_none() && (self.win_focused || IS_ANDROID) && !self.text_has_focus();
         if owns_kb {
             // Tab, arrows and Escape belong to the program in the terminal, not to moving focus between widgets.
             resp.request_focus();
@@ -263,7 +263,7 @@ impl App {
         }
         if is_focus { self.last_cells = (cols, rows); }
         if let Some(pid) = resized { self.be.resize(pid, cols, rows); }
-        if (pressed && over && !touch) || tapped { self.focus_pane(i); self.menu = None; self.focus_terminal(); self.kb_hidden = false; }
+        if (pressed && over && !touch) || tapped { self.focus_pane(i); self.menu = None; self.focus_terminal(); self.kb_hidden = false; self.kb_poke = true; }
         let sent = !out.is_empty();
         for b in out { if let Some(pid) = self.sessions.get(&id).and_then(|s| s.pid) { self.be.write(pid, &b); } }
         if sent { if let Some(s) = self.sessions.get_mut(&id) { s.last_input = now; } }
