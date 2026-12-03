@@ -359,6 +359,13 @@ body.dragging-h, body.dragging-h * { cursor: row-resize !important; user-select:
 .m-claim { display: flex; align-items: center; gap: 6px; margin-top: 8px; font: 11px var(--ui); color: var(--warn); }
 .m-claim svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; flex: none; }
 .m-claim.mine { color: var(--text-2); }
+.m-usb { display: flex; align-items: center; gap: 6px; margin-top: 8px; font: 11px var(--ui); color: var(--text-2); min-width: 0; }
+.m-usb[hidden] { display: none; }
+.m-usb svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; flex: none; }
+.m-usb .u-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; flex: 0 1 auto; min-width: 2em; color: var(--text); }
+.m-usb .u-what { white-space: nowrap; color: var(--text-3); flex: 1 0 auto; }
+.m-usb .btn { margin-left: auto; flex: none; }
+.m-usb.absent, .m-usb.err { color: var(--warn); }
 .m-claim.queued { color: var(--text-3); }
 .meter.net.warm .mb i, .meter.net.hot .mb i { background: var(--c); } /* throughput is activity, not a problem */
 

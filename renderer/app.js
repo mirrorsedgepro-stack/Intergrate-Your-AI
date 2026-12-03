@@ -65,6 +65,7 @@
     cfg: null,
     mstate: {},           // machineId -> { status, error, tools, detached, hostname }
     tunnels: [],          // active port forwards: { id, machineId, localPort, remoteHost, remotePort }
+    drops: [],            // USB drives machines write into: { machineId, dir, files, bytes, armed, error }
     queue: [],            // launches waiting for a machine to be free: { id, machineId, presetId, extra, why }
     sessions: new Map(),  // local id -> session
     byPid: new Map(),     // main-process id -> session
@@ -788,6 +789,20 @@
   }
 
   // "Claimed by Sam until 15:00 · fine-tuning" (others' claims and your own) and anything queued for this machine.
+  // The USB drive on this computer that this machine writes into (lib/usbdrop), with its eject button.
+  function usbHtml(m) {
+    const d = S.drops.find((x) => x.machineId === m.id);
+    if (!d) return `<div class="m-usb" data-usb="${m.id}" hidden></div>`;
+    const what = !d.present ? 'no drive: plug one in'
+      : `${d.free != null ? `${gb(d.free)} GB free` : ''}${d.files ? ` · ${d.files} file${d.files > 1 ? 's' : ''} written` : ''}${d.active ? ` · writing ${d.active}…` : ''}`;
+    const title = `${d.dir}${d.error ? `\n${d.error}` : ''}\n${m.name} writes here with ~/.nexus/bin/nexus-usb`;
+    return `<div class="m-usb ${d.present ? '' : 'absent'} ${d.error ? 'err' : ''}" data-usb="${m.id}" title="${esc(title)}">${I.box}<span class="u-dir">${esc(d.dir)}</span><span class="u-what">${esc(what)}</span>`
+      + (d.present ? `<button class="btn sm" data-act="usb-eject" data-m="${m.id}" ${d.active ? 'disabled' : ''}>Eject</button>` : `<button class="btn sm" data-act="usb-pick" data-m="${m.id}">Change…</button>`)
+      + `</div>`;
+  }
+  function renderUsb() {
+    for (const m of S.cfg.machines) { const el = document.querySelector(`[data-usb="${m.id}"]`); if (el) el.outerHTML = usbHtml(m); }
+  }
   function claimHtml(m) {
     if (m.type !== 'ssh') return '';
     const parts = [];
@@ -837,6 +852,7 @@
       </div>
       ${status === 'error' && st.error ? `<div class="m-error">${esc(st.error)}<br><button data-act="settings">Open settings</button></div>` : ''}
       ${claimHtml(m)}
+      ${usbHtml(m)}
       ${statsHtml(m)}
       <div class="launchers">${launchers}</div>
       ${items ? `<div class="s-list">${items}</div>` : ''}
@@ -902,7 +918,7 @@
       if (el) el.outerHTML = statsHtml(m);
     }
   }
-  setInterval(async () => { await pollStats(); await runQueue(); }, 5000);
+  setInterval(async () => { await pollStats(); await refreshDrops(); renderUsb(); await runQueue(); }, 5000);
 
   // ---------------------------------------------------------------- session persistence + workspaces
   const persistable = (s) => !s.spec.raw && !s.spec.script;
@@ -1322,6 +1338,11 @@
         items.push({ label: `Stop forwarding localhost:${t.localPort}`, icon: I.x, run: () => closeTunnel(t.id) });
       }
       items.push({ label: 'Forward a port…', icon: I.plug, run: () => forwardPort(m.id) });
+      items.push('sep', { header: 'USB drive on this computer' });
+      const d = S.drops.find((d) => d.machineId === m.id);
+      if (d && d.present) items.push({ label: 'Eject the USB drive', icon: I.box, run: () => ejectDrop(m.id) });
+      if (d) items.push({ label: `Stop writing to ${d.dir}`, icon: I.x, run: () => closeDrop(m.id) });
+      items.push({ label: d ? 'Change USB folder…' : 'Write to a USB drive…', icon: I.box, run: () => openDrop(m.id) });
     }
     items.push('sep', { label: 'Machine settings…', icon: I.gear, run: openSettings });
     showMenu(x, y, items);
@@ -1345,6 +1366,27 @@
   }
   async function closeTunnel(id) { await api.tunnelClose(id); await refreshTunnels(); toast('Port forwarding stopped'); }
   async function refreshTunnels() { try { S.tunnels = await api.tunnelList(); } catch { S.tunnels = []; } }
+
+  // ---- USB drive on this computer that an SSH machine writes into (ssh -R; lib/usbdrop) ----
+  async function openDrop(machineId) {
+    const m = machineById(machineId);
+    const r = await api.usbOpen(machineId);
+    if (r.cancelled) return;
+    await refreshDrops();
+    renderUsb();
+    if (!r.ok) { toast(`Couldn't open the USB drive to ${m.name}: ${r.error}`, 'bad', 15000); return; }
+    toast(`${m.name} can write to ${r.dir}: run ~/.nexus/bin/nexus-usb FILE… there`, 'ok', 15000);
+  }
+  async function closeDrop(machineId) { await api.usbClose(machineId); await refreshDrops(); renderUsb(); toast('USB drive closed to that machine'); }
+  async function ejectDrop(machineId) {
+    toast('Ejecting the USB drive…');
+    const r = await api.usbEject(machineId);
+    await refreshDrops(); renderUsb();
+    if (!r.ok) { toast(`Couldn't eject: ${r.error}`, 'bad', 15000); return; }
+    toast('Safe to remove the USB drive. Plug the next one in at the same place and writing carries on.', 'ok', 15000);
+  }
+  async function refreshDrops() { try { S.drops = await api.usbList(); } catch { S.drops = []; } }
+  setTimeout(async () => { await refreshDrops(); renderUsb(); }, 3000); // drops saved last run are reopened by the main process at start
 
   async function setupKey(machineId) {
     const m = machineById(machineId);
@@ -2811,6 +2853,8 @@
     else if (act === 'kill') {
       if (confirm(`Kill tmux session "${b.dataset.name}"? Anything running in it will stop.`)) api.killTmux(b.dataset.m, b.dataset.name).then(() => refreshMachine(b.dataset.m));
     } else if (act === 'refresh') connectMachine(b.dataset.m);
+    else if (act === 'usb-eject') ejectDrop(b.dataset.m);
+    else if (act === 'usb-pick') openDrop(b.dataset.m);
     else if (act === 'mmenu') { const r = b.getBoundingClientRect(); machineMenu(r.left, r.bottom + 4, machineById(b.dataset.m)); }
     else if (act === 'settings') openSettings();
   }
