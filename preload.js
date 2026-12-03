@@ -81,6 +81,10 @@ contextBridge.exposeInMainWorld('nexus', {
   tunnelOpen: (args) => ipcRenderer.invoke('tunnel:open', args),
   tunnelClose: (id) => ipcRenderer.invoke('tunnel:close', id),
   tunnelList: () => ipcRenderer.invoke('tunnel:list'),
+  usbOpen: (machineId) => ipcRenderer.invoke('usb:open', machineId),
+  usbClose: (machineId) => ipcRenderer.invoke('usb:close', machineId),
+  usbList: () => ipcRenderer.invoke('usb:list'),
+  usbEject: (machineId) => ipcRenderer.invoke('usb:eject', machineId),
 
   collabStart: (machineId) => ipcRenderer.invoke('collab:start', machineId),
   collabStop: () => ipcRenderer.invoke('collab:stop'),

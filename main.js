@@ -12,6 +12,7 @@ const { wslExec } = platform;
 const tailscale = require('./lib/tailscale');
 const collab = require('./lib/collab');
 const { Tunnel } = require('./lib/tunnel');
+const { UsbDrop } = require('./lib/usbdrop');
 const { McpServer } = require('./lib/mcp');
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -238,11 +239,13 @@ app.whenReady().then(async () => {
   createWindow();
   setupUpdates();
   syncMcp();
+  for (const id of Object.keys(config.load().usbDrops || {})) startDrop(id).catch(() => {}); // re-arms when the machine comes online
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 app.on('window-all-closed', () => {
   for (const s of sessions.values()) { try { s.close(); } catch {} }
   for (const x of tunnels.values()) x.t.stop();
+  for (const d of drops.values()) d.stop();
   stopMcp();
   for (const m of machines.values()) m.disconnect();
   app.quit();
@@ -270,7 +273,7 @@ ipcMain.on('app:hello', () => {
 });
 ipcMain.handle('config:save', (_e, cfg) => {
   const prev = config.load();
-  config.save({ ...cfg, machines: withSecrets(cfg.machines, prev.machines), knownHosts: prev.knownHosts, window: prev.window, tailscale: prev.tailscale });
+  config.save({ ...cfg, machines: withSecrets(cfg.machines, prev.machines), knownHosts: prev.knownHosts, window: prev.window, tailscale: prev.tailscale, usbDrops: prev.usbDrops });
   syncMcp();
   // Drop connections whose address changed so the next use reconnects with new settings.
   for (const [id, m] of machines) {
@@ -279,6 +282,7 @@ ipcMain.handle('config:save', (_e, cfg) => {
       m.disconnect();
       machines.delete(id);
       send('machine:status', id, 'offline', null);
+      if (drops.has(id)) { drops.get(id).stop(); drops.delete(id); if (b) startDrop(id).catch(() => {}); else saveDrop(id, null); }
     }
   }
   return publicConfig();
@@ -569,6 +573,49 @@ ipcMain.handle('tunnel:open', safe(async (_e, { machineId, remoteHost, remotePor
 }));
 ipcMain.handle('tunnel:close', (_e, id) => { const x = tunnels.get(id); if (x) { x.t.stop(); tunnels.delete(id); } return true; });
 ipcMain.handle('tunnel:list', () => tunnelList());
+
+// ---- IPC: write to a USB drive on this computer from an SSH machine (ssh -R; lib/usbdrop) ----
+const drops = new Map(); // machineId -> UsbDrop
+function saveDrop(machineId, dir) {
+  const c = config.load();
+  c.usbDrops = { ...(c.usbDrops || {}) };
+  if (dir) c.usbDrops[machineId] = dir; else delete c.usbDrops[machineId];
+  config.save(c);
+}
+async function startDrop(machineId) {
+  const dir = (config.load().usbDrops || {})[machineId];
+  const m = machineCfg(machineId);
+  if (!dir || !m || m.type !== 'ssh') return null;
+  const d = new UsbDrop(getMachine(machineId), dir);
+  drops.set(machineId, d);
+  try { await d.start(); } catch (e) { d.lastError = e.message; throw e; } // kept: arms itself when the machine is next online
+  return d;
+}
+const dropList = () => Promise.all([...drops].map(async ([machineId, d]) => ({ machineId, ...(await d.info()) })));
+ipcMain.handle('usb:open', safe(async (_e, machineId) => {
+  const m = machineCfg(machineId);
+  if (!m || m.type !== 'ssh') throw new Error('Writing to a USB drive needs an SSH machine');
+  const { filePaths } = await dialog.showOpenDialog(win, { title: `Folder on the USB drive that ${m.name} writes into`, properties: ['openDirectory', 'createDirectory'] });
+  if (!filePaths || !filePaths.length) return { cancelled: true };
+  if (drops.has(machineId)) { await drops.get(machineId).stop(); drops.delete(machineId); }
+  saveDrop(machineId, filePaths[0]);
+  const d = await startDrop(machineId);
+  return await d.info();
+}));
+ipcMain.handle('usb:eject', safe(async (_e, machineId) => {
+  const d = drops.get(machineId);
+  if (!d) throw new Error('No USB drive is open for that machine');
+  await d.eject(); // the drop stays open: a stick plugged in at the same place carries on
+  return {};
+}));
+ipcMain.handle('usb:close', async (_e, machineId) => {
+  const d = drops.get(machineId);
+  drops.delete(machineId);
+  saveDrop(machineId, null);
+  if (d) await d.stop();
+  return true;
+});
+ipcMain.handle('usb:list', () => dropList());
 
 // ---- IPC: team chat + presence (stored on the hub machine, over the existing SSH connection) ----
 let hub = null; // { machineId, ch: CollabHub }
