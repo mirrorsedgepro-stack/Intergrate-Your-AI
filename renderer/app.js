@@ -794,8 +794,9 @@
     const d = S.drops.find((x) => x.machineId === m.id);
     if (!d) return `<div class="m-usb" data-usb="${m.id}" hidden></div>`;
     const what = !d.present ? 'no drive: plug one in'
-      : `${d.free != null ? `${gb(d.free)} GB free` : ''}${d.files ? ` · ${d.files} file${d.files > 1 ? 's' : ''} written` : ''}${d.active ? ` · writing ${d.active}…` : ''}`;
-    const title = `${d.dir}${d.error ? `\n${d.error}` : ''}\n${m.name} writes here with ~/.nexus/bin/nexus-usb`;
+      : d.error ? d.error
+      : `${d.mounted ? `on ${m.name} at ${d.mount}` : 'mounting…'}${d.free != null ? ` · ${gb(d.free)} GB free` : ''}${d.files ? ` · ${d.files} file${d.files > 1 ? 's' : ''} written` : ''}${d.active ? ` · writing ${d.active}…` : ''}`;
+    const title = `${d.dir}${d.error ? `\n${d.error}` : ''}\nMounted on ${m.name} at ${d.mount} (sshfs)`;
     return `<div class="m-usb ${d.present ? '' : 'absent'} ${d.error ? 'err' : ''}" data-usb="${m.id}" title="${esc(title)}">${I.box}<span class="u-dir">${esc(d.dir)}</span><span class="u-what">${esc(what)}</span>`
       + (d.present ? `<button class="btn sm" data-act="usb-eject" data-m="${m.id}" ${d.active ? 'disabled' : ''}>Eject</button>` : `<button class="btn sm" data-act="usb-pick" data-m="${m.id}">Change…</button>`)
       + `</div>`;
@@ -1341,8 +1342,8 @@
       items.push('sep', { header: 'USB drive on this computer' });
       const d = S.drops.find((d) => d.machineId === m.id);
       if (d && d.present) items.push({ label: 'Eject the USB drive', icon: I.box, run: () => ejectDrop(m.id) });
-      if (d) items.push({ label: `Stop writing to ${d.dir}`, icon: I.x, run: () => closeDrop(m.id) });
-      items.push({ label: d ? 'Change USB folder…' : 'Write to a USB drive…', icon: I.box, run: () => openDrop(m.id) });
+      if (d) items.push({ label: `Unmount ${d.dir} from ${m.name}`, icon: I.x, run: () => closeDrop(m.id) });
+      items.push({ label: d ? 'Change USB folder…' : `Mount a USB drive on ${m.name}…`, icon: I.box, run: () => openDrop(m.id) });
     }
     items.push('sep', { label: 'Machine settings…', icon: I.gear, run: openSettings });
     showMenu(x, y, items);
@@ -1374,16 +1375,17 @@
     if (r.cancelled) return;
     await refreshDrops();
     renderUsb();
-    if (!r.ok) { toast(`Couldn't open the USB drive to ${m.name}: ${r.error}`, 'bad', 15000); return; }
-    toast(`${m.name} can write to ${r.dir}: run ~/.nexus/bin/nexus-usb FILE… there`, 'ok', 15000);
+    if (!r.ok) { toast(`Couldn't mount the USB drive on ${m.name}: ${r.error}`, 'bad', 15000); return; }
+    if (r.error) { toast(`USB folder set, but: ${r.error}`, 'warn', 20000); return; }
+    toast(`${r.dir} is mounted on ${m.name} at ${r.mount}`, 'ok', 15000);
   }
-  async function closeDrop(machineId) { await api.usbClose(machineId); await refreshDrops(); renderUsb(); toast('USB drive closed to that machine'); }
+  async function closeDrop(machineId) { await api.usbClose(machineId); await refreshDrops(); renderUsb(); toast('USB drive unmounted from that machine'); }
   async function ejectDrop(machineId) {
     toast('Ejecting the USB drive…');
     const r = await api.usbEject(machineId);
     await refreshDrops(); renderUsb();
     if (!r.ok) { toast(`Couldn't eject: ${r.error}`, 'bad', 15000); return; }
-    toast('Safe to remove the USB drive. Plug the next one in at the same place and writing carries on.', 'ok', 15000);
+    toast('Safe to remove the USB drive. Plug the next one in at the same place and it is mounted again.', 'ok', 15000);
   }
   async function refreshDrops() { try { S.drops = await api.usbList(); } catch { S.drops = []; } }
   setTimeout(async () => { await refreshDrops(); renderUsb(); }, 3000); // drops saved last run are reopened by the main process at start

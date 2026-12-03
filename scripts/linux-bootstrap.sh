@@ -48,9 +48,9 @@ add_path_line() {
 
 printf '\033[1;36mNexus bootstrap on %s\033[0m\n' "$(hostname)"
 
-step "Base tools (tmux, curl, git)"
+step "Base tools (tmux, curl, git, sshfs)"
 missing=""
-for t in tmux curl git; do have "$t" || missing="$missing $t"; done
+for t in tmux curl git sshfs; do have "$t" || missing="$missing $t"; done
 if [ -n "$missing" ]; then
   if [ "$OFFLINE" = "1" ]; then warn "offline mode: install$missing from your local package mirror (pkg_install skipped)"; else pkg_install $missing; fi
 fi
