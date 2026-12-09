@@ -79,9 +79,12 @@ test('planDownload skips links, devices and unusable names inside folders, and s
   assert.deepStrictEqual(plan.skipped.sort(), ['/srv/a/locked', '/srv/a/loop', '/srv/a/tty']);
   assert.strictEqual(plan.bytes, 12);
   // For Windows: forbidden characters are replaced, and two names that end up the same are kept apart.
-  const odd = { readdir: (_d, cb) => cb(null, ['a:b.txt', 'a?b.txt', 'NUL'].map((filename) => ({ filename, attrs: { mode: F, size: 1 } }))) };
+  // Names that differ only by case are kept apart there too.
+  const odd = { readdir: (_d, cb) => cb(null, ['a:b.txt', 'a?b.txt', 'NUL', 'R.md', 'r.md'].map((filename) => ({ filename, attrs: { mode: F, size: 1 } }))) };
   const w = await planDownload(odd, [{ remote: '/o', local: 'o', attrs: { mode: D } }], 'win32');
-  assert.deepStrictEqual(w.files.map((f) => path.basename(f.local)), ['_NUL', 'a_b.txt', 'a_b (1).txt']);
+  assert.deepStrictEqual(w.files.map((f) => path.basename(f.local)), ['_NUL', 'R.md', 'a_b.txt', 'a_b (1).txt', 'r (1).md']);
+  const lx = await planDownload(odd, [{ remote: '/o', local: 'o', attrs: { mode: D } }], 'linux');
+  assert.deepStrictEqual(lx.files.map((f) => path.basename(f.local)), ['NUL', 'R.md', 'a:b.txt', 'a?b.txt', 'r.md']);
 });
 
 // An SSH server: SFTP serves `root` as /, so the machine's home is /home/tester there; exec runs sh with HOME set to
@@ -220,12 +223,6 @@ test('over SSH: list the tree, drop files and folders into it, download them bac
     const dp = await rfs.download('d5', ['~/p'], dl);
     assert.ok(fs.existsSync(path.join(dl, 'p', 'data', 'notes.md')));
     assert.strictEqual(dp.dirs, 3);
-    // On Windows, names that differ only by case are kept apart.
-    fs.mkdirSync(path.join(home, 'odd'));
-    for (const n of ['A.txt', 'a.txt']) fs.writeFileSync(path.join(home, 'odd', n), n);
-    await rfs.download('d6', ['~/odd'], dl, { platform: 'win32' });
-    assert.deepStrictEqual(fs.readdirSync(path.join(dl, 'odd')).sort(), ['A.txt', 'a (1).txt']);
-    assert.strictEqual(fs.readFileSync(path.join(dl, 'odd', 'a (1).txt'), 'utf8'), 'a.txt');
     // The drag-out copy: single files up to a size limit.
     await assert.rejects(rfs.download('d7', ['~/Report'], dl, { conflict: 'replace', filesOnly: true }), /single files/);
     await assert.rejects(rfs.download('d8', ['~/Report/figures/fig1.png'], dl, { maxBytes: 1024 }), /Too big/);
@@ -236,7 +233,7 @@ test('over SSH: list the tree, drop files and folders into it, download them bac
     const dc = await rfs.download('d11', ['~/big.bin'], dl, { onProgress: (x) => { if (x.bytes > 0) rfs.cancel('d11'); } });
     assert.strictEqual(dc.cancelled, true);
     assert.deepStrictEqual(fs.readdirSync(dl).filter((n) => n.startsWith('big.bin')), []);
-    assert.ok((await rfs.list('~')).entries.some((e) => e.name === 'odd'));
+    assert.ok((await rfs.list('~')).entries.some((e) => e.name === 'big.bin'));
   } finally {
     m.disconnect();
     server.close();
