@@ -1,7 +1,8 @@
-const { app, BrowserWindow, ipcMain, clipboard, shell, Notification, Menu, safeStorage, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, clipboard, shell, Notification, Menu, safeStorage, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const crypto = require('crypto');
 const { StringDecoder } = require('string_decoder');
 const config = require('./lib/config');
 const local = require('./lib/local');
@@ -650,6 +651,60 @@ ipcMain.handle('files:pick', safe(async (_e, kind) => {
   });
   return { paths: filePaths || [] };
 }));
+
+// Downloads. The destination is never a path the page made up: it is the Downloads folder, or one chosen in the
+// folder picker here (remembered so the name-clash retry and "Show in folder" can name it again).
+const dlDirs = new Set();
+const underDlDir = (f) => [...dlDirs].some((d) => { const rel = path.relative(d, f); return rel && !rel.startsWith('..') && !path.isAbsolute(rel); });
+ipcMain.handle('files:download', safe(async (_e, machineId, paths, dest, conflict, jobId) => {
+  if (!Array.isArray(paths) || !paths.length) throw new Error('Nothing to download');
+  if (!['ask', 'replace', 'rename', 'skip'].includes(conflict)) conflict = 'ask';
+  const rfs = filesOf(machineId);
+  let dir;
+  if (!dest || dest === 'downloads') dir = app.getPath('downloads');
+  else if (dest === 'pick') {
+    const { filePaths } = await dialog.showOpenDialog(win, { title: 'Download to', buttonLabel: 'Download here', defaultPath: app.getPath('downloads'), properties: ['openDirectory', 'createDirectory'] });
+    if (!filePaths || !filePaths.length) return { picked: false };
+    dir = filePaths[0];
+  } else if (dlDirs.has(String(dest))) dir = String(dest);
+  else throw new Error('Choose where to download to');
+  fs.mkdirSync(dir, { recursive: true });
+  dlDirs.add(dir);
+  jobId = String(jobId || Date.now());
+  fsJobs.set(jobId, rfs);
+  try {
+    return await rfs.download(jobId, paths.map(String), dir, { conflict, onProgress: (pr) => send('files:progress', jobId, pr) });
+  } finally { fsJobs.delete(jobId); }
+}));
+ipcMain.handle('files:reveal', (_e, f) => { f = String(f || ''); if (!underDlDir(f) || !fs.existsSync(f)) return false; shell.showItemInFolder(f); return true; });
+
+// Dragging a file out of the tree onto the desktop or an Explorer window (Windows). The OS can only drag a file
+// that exists here, so the file is fetched into a temp folder first (small files only), then handed to the OS drag.
+const DRAG_MAX = 64 * 1024 * 1024;
+const dragDir = () => path.join(app.getPath('temp'), 'nexus-drag');
+const dragOut = new Map(); // token -> local copy
+const clearDragDir = () => { try { fs.rmSync(dragDir(), { recursive: true, force: true }); } catch { /* in use */ } };
+app.on('will-quit', clearDragDir);
+ipcMain.handle('files:drag-prepare', safe(async (_e, machineId, remotePath) => {
+  if (process.platform !== 'win32') throw new Error('Dragging out works on Windows; use Download');
+  const rfs = filesOf(machineId);
+  if (!dragOut.size) clearDragDir(); // leftovers from the last run
+  fs.mkdirSync(dragDir(), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(dragDir(), 'd-'));
+  const r = await rfs.download(`drag${Date.now()}`, [String(remotePath)], dir, { conflict: 'replace', maxBytes: DRAG_MAX, filesOnly: true });
+  if (!r.first || !fs.existsSync(r.first)) throw new Error('Could not fetch the file');
+  const token = crypto.randomBytes(12).toString('hex');
+  dragOut.set(token, r.first);
+  return { token, local: r.first };
+}));
+ipcMain.on('files:drag-start', async (e, token) => {
+  const file = dragOut.get(String(token));
+  if (!file || !fs.existsSync(file)) return;
+  let icon = null;
+  try { icon = await app.getFileIcon(file, { size: 'normal' }); } catch { /* fall back */ }
+  if (!icon || icon.isEmpty()) icon = nativeImage.createFromPath(ICON);
+  try { e.sender.startDrag({ file, icon }); } catch { /* the button was let go */ }
+});
 
 // ---- IPC: team chat + presence (stored on the hub machine, over the existing SSH connection) ----
 let hub = null; // { machineId, ch: CollabHub }
