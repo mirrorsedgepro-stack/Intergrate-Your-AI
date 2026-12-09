@@ -56,6 +56,7 @@ The machine needs `sshd` running (`sudo apt install openssh-server`).
 | **Workspaces** | Save the current arrangement (agents, machines, folders, split sizes) and reopen it in one click: Ctrl+Shift+O. |
 | **Session restore** | On start, Nexus reopens last time's layout: remote sessions reattach to their tmux sessions, local ones restart in the same folder. |
 | **Project folders** | Shift+click or right-click a launcher (or Ctrl+Shift+N) to pick a folder: recent folders, git projects and top-level folders on that machine, or type any path. |
+| **Files panel** | Ctrl+Shift+E, the folder button in the title bar or on an SSH pane, or machine ⋯ menu → **Browse files**: a folder tree of any SSH machine (pick it at the top), opened where that pane's shell is. **Drag files or whole folders from Windows Explorer (or Finder) onto any folder in the tree** to upload them there over SFTP; hover over a closed folder to open it before you let go. Nested folders keep their layout and files keep their dates; symlinks and junctions in what you drop are skipped. If a name is already taken you choose **Replace** (folders are merged), **Keep both** (`report (1).pdf`) or **Skip those**. Progress shows at the bottom of the panel with a cancel button (a cancelled file is removed, not left half-written). Right-click a folder to upload with a file picker, make a new folder, start Claude / a shell there, or copy its path; double-click a folder to make it the top, double-click a file (or drag it onto a pane) to type its path into a session on that machine. |
 | **Images & files** | Ctrl+V with a screenshot on the clipboard saves it as a PNG on the session's machine and pastes the path. Drop files onto a pane to do the same. Remote copies go to `~/.nexus/uploads` and are deleted after 7 days. |
 | **Agent alerts** | Bells and OSC 9/777 notifications mark a session as waiting and raise a Windows notification. With "Enable Claude alerts" Claude rings exactly when it stops or needs you; other agents fall back to output-activity detection. |
 | **Machine stats** | Each machine card (this PC, WSL distros and SSH machines) shows GPU load, GPU memory, temperature and power (`nvidia-smi`), RAM, CPU load, free disk on the home filesystem and network throughput in/out, refreshed every 5 s. |
@@ -155,6 +156,7 @@ To use password-protected keys without a prompt each run, start the Windows Open
 | Ctrl+Shift+L · Ctrl+Shift+D | Cycle layout (1 / 2 / 4 panes) · open current side by side |
 | Ctrl+Alt+Arrows | Move focus between panes |
 | Ctrl+Shift+Enter · Ctrl+Shift+S | Broadcast a prompt · send the focused agent's last reply |
+| Ctrl+Shift+E | Files panel: browse an SSH machine, drop files or folders from Explorer onto a folder to upload |
 | Ctrl+Shift+M | Team chat (`/status …`, `/claim <machine> <2h|15:00> [note]`, `/release <machine>`) |
 | Ctrl+C / Ctrl+V | Copy if text is selected (otherwise interrupt) / paste text or a screenshot |
 | Shift+drag | Select text even when the app uses the mouse (Claude Code's full-screen UI). Selecting inside Claude itself also copies to the Windows clipboard. |

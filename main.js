@@ -13,6 +13,7 @@ const tailscale = require('./lib/tailscale');
 const collab = require('./lib/collab');
 const { Tunnel } = require('./lib/tunnel');
 const { UsbDrop } = require('./lib/usbdrop');
+const { RemoteFs } = require('./lib/remotefs');
 const { McpServer } = require('./lib/mcp');
 
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -616,6 +617,39 @@ ipcMain.handle('usb:close', async (_e, machineId) => {
   return true;
 });
 ipcMain.handle('usb:list', () => dropList());
+
+// ---- IPC: Files panel: browse an SSH machine's folders and upload dropped files/folders into them (lib/remotefs) ----
+const remoteFs = new WeakMap(); // Machine -> RemoteFs (a new Machine after a settings change gets a new one)
+const fsJobs = new Map();      // jobId -> RemoteFs, for cancel
+function filesOf(machineId) {
+  const m = machineCfg(machineId);
+  if (!m || m.type !== 'ssh') throw new Error('The Files panel works with SSH machines');
+  const mach = getMachine(machineId);
+  if (!remoteFs.has(mach)) remoteFs.set(mach, new RemoteFs(mach));
+  return remoteFs.get(mach);
+}
+ipcMain.handle('files:list', safe(async (_e, machineId, dir) => filesOf(machineId).list(String(dir || '~'))));
+ipcMain.handle('files:mkdir', safe(async (_e, machineId, dir, name) => filesOf(machineId).mkdir(String(dir), String(name || '').trim())));
+// paths come from preload, which only passes ones that came out of a real drop or the picker below.
+ipcMain.handle('files:upload', safe(async (_e, machineId, dir, paths, conflict, jobId) => {
+  if (!Array.isArray(paths) || !paths.length) throw new Error('Nothing to upload');
+  if (!['ask', 'replace', 'rename', 'skip'].includes(conflict)) conflict = 'ask';
+  jobId = String(jobId || Date.now());
+  const rfs = filesOf(machineId);
+  fsJobs.set(jobId, rfs);
+  try {
+    return await rfs.upload(jobId, paths.map(String), String(dir), { conflict, onProgress: (pr) => send('files:progress', jobId, pr) });
+  } finally { fsJobs.delete(jobId); }
+}));
+ipcMain.handle('files:cancel', (_e, jobId) => { const r = fsJobs.get(String(jobId)); return r ? r.cancel(String(jobId)) : false; });
+ipcMain.handle('files:pick', safe(async (_e, kind) => {
+  const folders = kind === 'folder';
+  const { filePaths } = await dialog.showOpenDialog(win, {
+    title: folders ? 'Folders to upload' : 'Files to upload',
+    properties: folders ? ['openDirectory', 'multiSelections'] : ['openFile', 'multiSelections'],
+  });
+  return { paths: filePaths || [] };
+}));
 
 // ---- IPC: team chat + presence (stored on the hub machine, over the existing SSH connection) ----
 let hub = null; // { machineId, ch: CollabHub }

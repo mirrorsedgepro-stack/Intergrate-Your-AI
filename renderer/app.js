@@ -57,6 +57,7 @@
     bell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5a2 2 0 0 0 4 0"/></svg>',
     save: '<svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></svg>',
     trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+    upload: '<svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg>',
     image: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
   };
 
@@ -286,11 +287,17 @@
       if (e.clipboardData && !e.clipboardData.getData('text/plain')) { e.preventDefault(); pasteInto(s); }
     }, true);
     // Drop files onto a pane: local paths are pasted as-is, remote ones are uploaded first.
-    s.host.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); s.host.classList.add('drop'); } });
+    const FXT = 'application/x-nexus-path';
+    s.host.addEventListener('dragover', (e) => { const t = e.dataTransfer.types; if (t.includes('Files') || t.includes(FXT)) { e.preventDefault(); s.host.classList.add('drop'); } });
     s.host.addEventListener('dragleave', () => s.host.classList.remove('drop'));
     s.host.addEventListener('drop', (e) => {
       e.preventDefault();
       s.host.classList.remove('drop');
+      // A row dragged from the Files panel: type its path (it is already on that machine).
+      if (e.dataTransfer.types.includes(FXT)) {
+        try { const { machineId, path } = JSON.parse(e.dataTransfer.getData(FXT)); fxInsertPath(path, s, machineId); } catch {}
+        return;
+      }
       const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
       if (paths.length) attachFiles(s, paths);
     });
@@ -612,6 +619,7 @@
       const act = b.dataset.pact;
       if (act === 'close') closeSession(s.id);
       else if (act === 'search') openSearch(s);
+      else if (act === 'files') (async () => openFiles(s.machineId, (s.pid && await api.cwd(s.pid)) || s.cwd || '~'))();
       else if (act === 'reply') sendLastReply(s);
       else if (act === 'split') S.layout === 1 ? splitWith(s) : moveToNextPane(s);
       else if (act === 'menu') { const r = b.getBoundingClientRect(); termMenu({ clientX: r.left, clientY: r.bottom + 4 }, s); }
@@ -747,6 +755,7 @@
         + stateChip
         + `<span class="p-sub" title="${esc(s.tmuxName ? `tmux session ${s.tmuxName}` : '')}">${esc(s.title)}</span>`
         + (isAgent(s) ? `<button class="icon-btn" data-pact="reply" title="Send last reply to another agent (Ctrl+Shift+S)">${I.send}</button>` : '')
+        + (m.type === 'ssh' ? `<button class="icon-btn" data-pact="files" title="Files on ${esc(m.name)}: browse, drop to upload (Ctrl+Shift+E)">${I.folder}</button>` : '')
         + `<button class="icon-btn" data-pact="search" title="Find (Ctrl+Shift+F)">${I.search}</button>`
         + `<button class="icon-btn" data-pact="split" title="${S.layout === 1 ? 'Split side by side' : 'Move to next pane'}">${I.split}</button>`
         + `<button class="icon-btn" data-pact="menu" title="More">${I.more}</button>`
@@ -1214,6 +1223,7 @@
     renderStatus();
     if (!$('#composer').hidden) renderTargets();
     if (!S.order.length) renderWelcome();
+    if (FX.open) renderFiles();
   }
   function renderAll() {
     renderPanes();
@@ -1247,6 +1257,7 @@
         <div><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>N</kbd></div><div>Launch an agent in a project folder (or Shift+click a launcher)</div>
         <div><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>O</kbd></div><div>Workspaces: saved layouts of agents and folders</div>
         <div><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>S</kbd></div><div>Send an agent's last reply to another agent</div>
+        <div><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>E</kbd></div><div>Files on an SSH machine: drop files or folders onto any folder to upload</div>
         <div><kbd>Ctrl</kbd> <kbd>C</kbd> / <kbd>Ctrl</kbd> <kbd>V</kbd></div><div>Copy / paste text or screenshots; drop files onto a pane to attach them</div>
       </div>`;
   }
@@ -1298,6 +1309,8 @@
     if (status === 'offline') st.detached = st.detached || [];
     // A machine that was online and dropped (Wi-Fi, reboot) is retried in the background.
     if (was === 'online' && (status === 'offline' || status === 'error')) scheduleMachineRetry(id);
+    // The Files panel re-reads its open folders once the machine is back (a new connection, a new SFTP channel).
+    if (status === 'online' && was !== 'online' && FX.open && FX.machineId === id) { const r = fxState(id).root; if (r) fxRefresh(id, null); else fxSetRoot('~'); }
     renderChrome();
   });
 
@@ -1325,6 +1338,7 @@
     for (const p of presetsFor(m).filter((p) => AGENTS.has(p.id))) items.push({ label: `${p.name} in a new worktree…`, glyph: p.id, m: m.id, run: () => launchInFolder(m.id, p.id, { worktree: true }) });
     if (m.type === 'ssh') {
       items.push('sep');
+      items.push({ label: 'Browse files (drop to upload)…', icon: I.folder, kbd: 'Ctrl+Shift+E', run: () => openFiles(m.id) });
       items.push({ label: 'Replay recorded sessions…', icon: I.play, run: () => openReplay(m.id) });
       if (st.status === 'online') items.push({ label: 'Disconnect', run: () => { S.manualDisconnect[m.id] = true; api.disconnect(m.id); } });
       else items.push({ label: 'Connect', run: () => connectMachine(m.id) });
@@ -1477,6 +1491,7 @@
     if (c && sh && k === 'o') { openWorkspaces(); return true; }
     if (c && sh && k === 'a') { toggleFleet(); return true; }
     if (c && sh && k === 'm') { toggleTeam(); return true; }
+    if (c && sh && k === 'e') { toggleFiles(); return true; }
     if (c && sh && k === 'n') { openPalette('in folder '); return true; }
     if (c && !sh && !a && /^[1-9]$/.test(k)) { const s = ordered()[Number(k) - 1]; if (s) show(s.id); return true; }
     if (e.ctrlKey && k === 'Tab') { cycle(sh ? -1 : 1); return true; }
@@ -1668,6 +1683,7 @@
     cmd('Workspaces…', openWorkspaces, 'Ctrl+Shift+O', I.layout);
     cmd('Share machines over Tailscale…', openShare, '', I.send);
     cmd('Team chat', () => openTeam(), 'Ctrl+Shift+M', I.send);
+    cmd('Files: browse an SSH machine, drop to upload', () => openFiles(), 'Ctrl+Shift+E', I.folder);
     cmd('Save layout as workspace…', saveWorkspace, '', I.save);
     cmd('Queue: launches waiting for a free machine…', openQueue, '', I.layout);
     cmd('Export workspaces and presets…', exportWorkspaces, '', I.send);
@@ -1682,6 +1698,7 @@
       cmd(`Install tools on ${m.name} (tmux, Claude, Antigravity, OpenClaw)`, () => bootstrap(m.id), '', I.box);
       cmd(`Enable Claude alerts on ${m.name}`, () => enableAlerts(m.id), '', I.bell);
       cmd(`Replay recorded sessions on ${m.name}…`, () => openReplay(m.id), '', I.play);
+      cmd(`Browse files on ${m.name} (drop to upload)`, () => openFiles(m.id), '', I.folder);
     }
     cmd('Reload window', () => api.reload(), 'Ctrl+Shift+R', I.refresh);
     cmd('Toggle developer tools', () => api.devtools(), 'F12', I.gear);
@@ -2437,6 +2454,7 @@
 
   // ---- chat drawer ----
   function openTeam(prefill) {
+    if (FX.open) closeFiles();
     TM.open = true;
     TM.unread = 0;
     document.body.classList.add('team-open');
@@ -2841,6 +2859,349 @@
     $('#toasts').appendChild(el);
     setTimeout(() => { el.style.transition = 'opacity .3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, ms);
   }
+
+  // ---------------------------------------------------------------- Files panel (SSH machines, lib/remotefs)
+  // A folder tree of an SSH machine. Drop files or whole folders from Explorer / Finder onto any folder in it to
+  // upload them there over SFTP; drag a row onto a pane to type its path there.
+  const FX = {
+    open: false,
+    machineId: null,
+    per: {},              // machineId -> { root, expanded: Set, sel }
+    cache: new Map(),     // `${machineId}\n${path}` -> { entries, loading, error, truncated }
+    hidden: false,
+    jobs: new Map(),      // jobId -> { machineId, dir, label, done, total, bytes, totalBytes, state, error }
+    dropDir: null,
+    hoverTimer: 0,
+  };
+  const fxKey = (mid, p) => `${mid}\n${p}`;
+  const fxState = (mid = FX.machineId) => (FX.per[mid] = FX.per[mid] || { root: null, expanded: new Set(), sel: null });
+  const pjoin = (d, n) => (d === '/' ? `/${n}` : `${d}/${n}`);
+  const pparent = (p) => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
+  const fmtBytes = (b) => (b < 1024 ? `${b} B` : b < 1024 ** 2 ? `${(b / 1024).toFixed(b < 10240 ? 1 : 0)} KB` : b < 1024 ** 3 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${(b / 1024 ** 3).toFixed(2)} GB`);
+  const FILE_ICON = '<svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6zM14 3.5v4h4"/></svg>';
+  const CHEV = '<svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg>';
+  const tildeOf = (mid, p) => { const h = (S.mstate[mid] || {}).home; return h && p && (p === h || p.startsWith(h + '/')) ? '~' + p.slice(h.length) : p; };
+
+  async function fxLoad(mid, dir, { force = false } = {}) {
+    const k = fxKey(mid, dir);
+    const c = FX.cache.get(k);
+    if (c && !force && (c.entries || c.loading)) return c;
+    const entry = { ...(c || {}), loading: true, error: null };
+    FX.cache.set(k, entry);
+    renderFiles();
+    const r = await api.filesList(mid, dir);
+    const done = r.ok ? { entries: r.entries, truncated: r.truncated, loading: false } : { entries: (c && c.entries) || null, loading: false, error: r.error };
+    FX.cache.set(k, done);
+    if (r.ok && r.home) (S.mstate[mid] = S.mstate[mid] || {}).home = r.home;
+    renderFiles();
+    return done;
+  }
+  // Reload every open folder of this machine at or under `dir` (after an upload or a new folder).
+  function fxRefresh(mid, dir) {
+    const st = fxState(mid);
+    for (const k of [...FX.cache.keys()]) {
+      const [m, p] = k.split('\n');
+      if (m !== mid || (dir && p !== dir && !p.startsWith(dir + '/'))) continue;
+      // Folders on screen are re-read; closed ones are forgotten and read again when opened.
+      if (p === dir || p === st.root || st.expanded.has(p)) fxLoad(mid, p, { force: true });
+      else FX.cache.delete(k);
+    }
+  }
+
+  async function openFiles(machineId, dir) {
+    const all = sshMachines();
+    if (!all.length) { toast('Add an SSH machine in Settings to browse its files', 'warn'); return; }
+    const f = focused();
+    const fm = f && machineById(f.machineId).type === 'ssh' ? f.machineId : null;
+    const mid = (machineId && all.some((m) => m.id === machineId) && machineId) || fm || FX.machineId
+      || (all.find((m) => (S.mstate[m.id] || {}).status === 'online') || all[0]).id;
+    FX.machineId = mid;
+    if (TM.open) closeTeam();
+    FX.open = true;
+    document.body.classList.add('files-open');
+    $('#files').hidden = false;
+    const st = fxState(mid);
+    if (!dir && !st.root && f && f.machineId === mid && f.pid) dir = (await api.cwd(f.pid)) || f.cwd; // where you are in that pane
+    if (dir || !st.root) await fxSetRoot(dir || '~');
+    else renderFiles();
+    scheduleFit();
+  }
+  function closeFiles() {
+    FX.open = false;
+    document.body.classList.remove('files-open');
+    $('#files').hidden = true;
+    scheduleFit();
+    focused()?.term.focus();
+  }
+  const toggleFiles = () => (FX.open ? closeFiles() : openFiles());
+
+  // Make `dir` the top of the tree. "~" and relative paths are resolved on the machine.
+  async function fxSetRoot(dir) {
+    const mid = FX.machineId;
+    const r = await api.filesList(mid, dir);
+    if (!r.ok) {
+      const st = fxState(mid);
+      if (!st.root) st.root = String(dir); // keep something to show the error under
+      FX.cache.set(fxKey(mid, st.root), { entries: null, loading: false, error: r.error });
+      renderFiles();
+      if (st.root !== dir) toast(`Couldn't open ${dir}: ${r.error}`, 'bad', 6000);
+      return;
+    }
+    if (r.home) (S.mstate[mid] = S.mstate[mid] || {}).home = r.home;
+    FX.cache.set(fxKey(mid, r.path), { entries: r.entries, truncated: r.truncated, loading: false });
+    const st = fxState(mid);
+    st.root = r.path;
+    st.sel = null;
+    renderFiles();
+  }
+
+  function fxRows(mid, dir, depth, out) {
+    const c = FX.cache.get(fxKey(mid, dir));
+    const st = fxState(mid);
+    if (!c || (c.loading && !c.entries)) {
+      if (!c) setTimeout(() => fxLoad(mid, dir), 0); // opened before, forgotten since
+      out.push(`<div class="fr note" style="--d:${depth}">loading…</div>`);
+      return;
+    }
+    if (c.error && !c.entries) { out.push(`<div class="fr note bad" style="--d:${depth}" title="${esc(c.error)}">${esc(c.error)}</div>`); return; }
+    const list = c.entries.filter((e) => FX.hidden || !e.name.startsWith('.'));
+    if (!list.length) out.push(`<div class="fr note" style="--d:${depth}">${c.entries.length ? 'only hidden files' : 'empty'}</div>`);
+    for (const e of list) {
+      const p = pjoin(dir, e.name);
+      const open = e.dir && st.expanded.has(p);
+      out.push(`<div class="fr ${e.dir ? 'd' : 'f'} ${open ? 'open' : ''} ${st.sel === p ? 'sel' : ''} ${FX.dropDir === p ? 'drop' : ''}" style="--d:${depth}" data-path="${esc(p)}" ${e.dir ? 'data-dir="1"' : ''} draggable="true" title="${esc(p)}${e.link ? ' (link)' : ''}">`
+        + `<span class="tw">${e.dir ? CHEV : ''}</span><span class="fi">${e.dir ? I.folder : FILE_ICON}</span>`
+        + `<span class="fn ${e.link ? 'ln' : ''}">${esc(e.name)}</span>${e.dir ? '' : `<span class="fs">${fmtBytes(e.size)}</span>`}</div>`);
+      if (open) fxRows(mid, p, depth + 1, out);
+    }
+    if (c.truncated) out.push(`<div class="fr note" style="--d:${depth}">… more entries not shown</div>`);
+  }
+
+  function renderFiles() {
+    if (!FX.open) return;
+    const mid = FX.machineId;
+    const m = machineById(mid);
+    const st = fxState(mid);
+    const status = (S.mstate[mid] || {}).status || 'offline';
+    $('#files-host').innerHTML = sshMachines().map((x) => `<option value="${esc(x.id)}" ${x.id === mid ? 'selected' : ''}>${esc(x.name)}</option>`).join('');
+    $('#files-dot').className = `dot ${status}`;
+    const input = $('#files-path');
+    if (document.activeElement !== input) input.value = st.root ? tildeOf(mid, st.root) : '';
+    const tree = $('#files-tree');
+    tree.classList.toggle('drop', FX.dropDir === st.root);
+    if (status !== 'online' && !FX.cache.get(fxKey(mid, st.root || ''))?.entries) {
+      tree.innerHTML = `<div class="files-empty">${esc(m.name)} is ${status === 'connecting' ? 'connecting…' : 'not connected'}.<br><button class="btn sm primary" data-fx="connect">Connect</button></div>`;
+    } else if (st.root) {
+      const out = [];
+      fxRows(mid, st.root, 0, out);
+      const scroll = tree.scrollTop;
+      tree.innerHTML = out.join('');
+      tree.scrollTop = scroll;
+    }
+    renderFileJobs();
+  }
+
+  function renderFileJobs() {
+    const el = $('#files-jobs');
+    const jobs = [...FX.jobs.entries()];
+    el.hidden = !jobs.length;
+    el.innerHTML = jobs.map(([id, j]) => {
+      const pct = j.totalBytes ? Math.min(100, Math.round((j.bytes / j.totalBytes) * 100)) : j.state === 'done' ? 100 : 0;
+      const line = j.state === 'error' ? esc(j.error)
+        : j.state === 'cancelled' ? 'cancelled'
+        : j.state === 'done' ? `${j.done} file${j.done === 1 ? '' : 's'} · ${fmtBytes(j.totalBytes || 0)}`
+        : j.total ? `${j.done}/${j.total} files · ${fmtBytes(j.bytes)} of ${fmtBytes(j.totalBytes)}` : 'preparing…';
+      return `<div class="fj ${j.state}"><div class="fj-top"><span class="fj-name" title="${esc(j.dir)}">${esc(j.label)} → ${esc(tildeOf(j.machineId, j.dir))}</span>`
+        + (j.state === 'running' ? `<button class="icon-btn" data-job="${id}" title="Cancel">${I.x}</button>` : '')
+        + `</div><div class="fj-bar"><i style="width:${pct}%"></i></div><div class="fj-sub">${line}</div></div>`;
+    }).join('');
+  }
+  api.onFilesProgress((id, pr) => {
+    const j = FX.jobs.get(id);
+    if (!j || j.state !== 'running') return;
+    Object.assign(j, pr);
+    renderFileJobs();
+  });
+
+  // Upload local files/folders (from a drop or the picker) into `dir` on the machine.
+  async function uploadTo(mid, dir, paths) {
+    if (!paths.length) return;
+    const m = machineById(mid);
+    const jobId = `fx${++uid}`;
+    const job = { machineId: mid, dir, label: paths.length === 1 ? baseName(paths[0]) : `${paths.length} items`, done: 0, total: 0, bytes: 0, totalBytes: 0, state: 'running' };
+    FX.jobs.set(jobId, job);
+    renderFileJobs();
+    let r = await api.filesUpload(mid, dir, paths, 'ask', jobId);
+    if (r.ok && r.conflicts) {
+      const names = r.conflicts.length > 3 ? `${r.conflicts.slice(0, 3).join(', ')} and ${r.conflicts.length - 3} more` : r.conflicts.join(', ');
+      const how = await choose({
+        title: r.conflicts.length === 1 ? `${r.conflicts[0]} is already there` : `${r.conflicts.length} names are already there`,
+        desc: `${names} already exist${r.conflicts.length === 1 ? 's' : ''} in ${tildeOf(mid, r.path)} on ${m.name}. Replace overwrites files with the same name (folders are merged: files only on ${m.name} stay); Keep both gives the new ones a name like "report (1).pdf".`,
+        options: [{ label: 'Cancel', value: null, ghost: true }, { label: 'Skip those', value: 'skip' }, { label: 'Keep both', value: 'rename' }, { label: 'Replace', value: 'replace', primary: true }],
+      });
+      if (!how) { FX.jobs.delete(jobId); renderFileJobs(); return; }
+      r = await api.filesUpload(mid, dir, paths, how, jobId);
+    }
+    if (!r.ok) { job.state = 'error'; job.error = r.error; toast(`Upload to ${m.name} failed: ${r.error}`, 'bad', 7000); }
+    else if (r.cancelled) { job.state = 'cancelled'; toast(`Upload cancelled after ${r.files} of ${r.total} files`, 'warn'); }
+    else {
+      job.state = 'done';
+      job.done = r.files;
+      job.totalBytes = r.bytes;
+      job.bytes = r.bytes;
+      const extra = [r.skipped ? `${r.skipped} skipped` : '', Object.keys(r.renamed || {}).length ? `${Object.keys(r.renamed).length} renamed` : ''].filter(Boolean).join(', ');
+      toast(`Uploaded ${r.files} file${r.files === 1 ? '' : 's'} to ${tildeOf(mid, r.path)} on ${m.name}${extra ? ` (${extra})` : ''}`, 'ok');
+    }
+    renderFileJobs();
+    if (r.ok && r.path) {
+      const st = fxState(mid);
+      if (r.path !== st.root) st.expanded.add(r.path); // show what arrived
+      fxRefresh(mid, r.path);
+    }
+    setTimeout(() => { if (FX.jobs.get(jobId) === job && job.state !== 'running') { FX.jobs.delete(jobId); renderFileJobs(); } }, job.state === 'error' ? 15000 : 6000);
+  }
+
+  async function pickAndUpload(mid, dir, kind) {
+    const r = await api.filesPick(kind);
+    if (!r.ok) { toast(r.error, 'bad'); return; }
+    if (r.paths.length) uploadTo(mid, dir, r.paths);
+  }
+  async function fxNewFolder(mid, dir) {
+    const name = await promptText({ title: 'New folder', label: 'Name', placeholder: 'e.g. data', desc: `Inside ${tildeOf(mid, dir)} on ${machineById(mid).name}.` });
+    if (!name) return;
+    const r = await api.filesMkdir(mid, dir, name.trim());
+    if (!r.ok) { toast(`Couldn't create the folder: ${r.error}`, 'bad', 6000); return; }
+    const st = fxState(mid);
+    if (dir !== st.root) st.expanded.add(dir);
+    st.sel = r.path;
+    fxRefresh(mid, dir);
+  }
+  // Type a path into a session on the same machine.
+  function fxInsertPath(p, s = focused(), mid = FX.machineId) {
+    if (!s || s.status !== 'running') { toast('Open a session on that machine first', 'warn'); return; }
+    if (s.machineId !== mid) { toast(`${s.name} is on ${machineById(s.machineId).name}, not ${machineById(mid).name}`, 'warn'); return; }
+    s.term.paste(quotePath(s, p) + ' ');
+    s.term.focus();
+  }
+
+  function fxMenu(x, y, p, isDir) {
+    const mid = FX.machineId;
+    const m = machineById(mid);
+    const f = focused();
+    const dir = isDir ? p : pparent(p);
+    const items = [];
+    if (isDir) {
+      items.push({ label: 'Open as the top folder', icon: I.folder, run: () => fxSetRoot(p) });
+      items.push({ label: 'Upload files here…', icon: I.upload, run: () => pickAndUpload(mid, p, 'files') });
+      items.push({ label: 'Upload a folder here…', icon: I.upload, run: () => pickAndUpload(mid, p, 'folder') });
+      items.push({ label: 'New folder…', icon: I.folder, run: () => fxNewFolder(mid, p) });
+      items.push('sep', { header: `Start in ${baseName(p) || '/'}` });
+      for (const pr of presetsFor(m)) items.push({ label: `New ${pr.name} here`, glyph: pr.id, m: mid, run: () => launch(mid, pr.id, { cwd: tildeOf(mid, p) }) });
+    }
+    items.push('sep');
+    if (f && f.machineId === mid) items.push({ label: `Insert path into ${f.name}`, icon: I.send, run: () => fxInsertPath(p, f) });
+    items.push({ label: 'Copy path', run: () => { api.writeClipboard(p); toast('Path copied', 'ok', 1500); } });
+    items.push({ label: 'Refresh', icon: I.refresh, run: () => fxRefresh(mid, dir) });
+    showMenu(x, y, items);
+  }
+
+  // Which folder a drop at this point lands in: the folder row under the pointer, the folder holding a file row, or
+  // the top folder for empty space.
+  function fxDropDir(e) {
+    const row = e.target.closest('.fr[data-path]');
+    const st = fxState();
+    if (!row) return st.root;
+    return row.dataset.dir ? row.dataset.path : pparent(row.dataset.path);
+  }
+  function fxSetDrop(dir) {
+    if (FX.dropDir === dir) return;
+    FX.dropDir = dir;
+    const tree = $('#files-tree');
+    for (const r of tree.querySelectorAll('.fr.drop')) r.classList.remove('drop');
+    tree.classList.toggle('drop', !!dir && dir === fxState().root);
+    if (dir) { const row = [...tree.querySelectorAll('.fr[data-dir]')].find((r) => r.dataset.path === dir); if (row) row.classList.add('drop'); }
+    $('#files-drop-hint').textContent = dir ? `Drop to upload into ${tildeOf(FX.machineId, dir)}` : 'Drop files or folders onto a folder to upload';
+  }
+
+  const fxTree = $('#files-tree');
+  fxTree.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-fx="connect"]')) { await connectMachine(FX.machineId); fxSetRoot(fxState().root || '~'); return; }
+    const row = e.target.closest('.fr[data-path]');
+    if (!row) return;
+    const st = fxState();
+    const p = row.dataset.path;
+    st.sel = p;
+    if (row.dataset.dir) {
+      if (st.expanded.has(p)) st.expanded.delete(p);
+      else { st.expanded.add(p); fxLoad(FX.machineId, p); }
+    }
+    renderFiles();
+  });
+  fxTree.addEventListener('dblclick', (e) => {
+    const row = e.target.closest('.fr[data-path]');
+    if (!row) return;
+    if (row.dataset.dir) fxSetRoot(row.dataset.path); else fxInsertPath(row.dataset.path);
+  });
+  fxTree.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const row = e.target.closest('.fr[data-path]');
+    const st = fxState();
+    if (row) { st.sel = row.dataset.path; renderFiles(); fxMenu(e.clientX, e.clientY, row.dataset.path, !!row.dataset.dir); }
+    else if (st.root) fxMenu(e.clientX, e.clientY, st.root, true);
+  });
+  fxTree.addEventListener('dragstart', (e) => {
+    const row = e.target.closest('.fr[data-path]');
+    if (!row) return;
+    e.dataTransfer.setData('application/x-nexus-path', JSON.stringify({ machineId: FX.machineId, path: row.dataset.path }));
+    e.dataTransfer.setData('text/plain', row.dataset.path);
+    e.dataTransfer.effectAllowed = 'copy';
+  });
+  fxTree.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    const dir = fxDropDir(e);
+    if (dir !== FX.dropDir) {
+      clearTimeout(FX.hoverTimer);
+      // Hovering on a closed folder opens it, like Explorer, so you can go deeper before letting go.
+      const st = fxState();
+      if (dir && dir !== st.root && !st.expanded.has(dir)) FX.hoverTimer = setTimeout(() => { st.expanded.add(dir); fxLoad(FX.machineId, dir); }, 800);
+    }
+    fxSetDrop(dir);
+  });
+  fxTree.addEventListener('dragleave', (e) => { if (!fxTree.contains(e.relatedTarget)) { clearTimeout(FX.hoverTimer); fxSetDrop(null); } });
+  fxTree.addEventListener('drop', (e) => {
+    if (!e.dataTransfer.types.includes('Files')) return;
+    e.preventDefault();
+    clearTimeout(FX.hoverTimer);
+    const dir = fxDropDir(e);
+    fxSetDrop(null);
+    const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+    if (!paths.length) { toast('Only files and folders from this computer can be dropped here', 'warn'); return; }
+    if ((S.mstate[FX.machineId] || {}).status !== 'online') { toast(`${machineById(FX.machineId).name} is not connected`, 'warn'); return; }
+    uploadTo(FX.machineId, dir, paths);
+  });
+  $('#files-jobs').addEventListener('click', (e) => { const b = e.target.closest('[data-job]'); if (b) api.filesCancel(b.dataset.job); });
+  $('#files-host').addEventListener('change', (e) => { FX.machineId = e.target.value; const st = fxState(); if (st.root) renderFiles(); else fxSetRoot('~'); });
+  $('#files-path').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); fxSetRoot(e.target.value.trim() || '~'); e.target.blur(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.target.blur(); renderFiles(); }
+  });
+  $('#files').addEventListener('keydown', (e) => { if (e.key === 'Escape' && e.target.id !== 'files-path') { e.preventDefault(); closeFiles(); } });
+  $('#files').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-fxa]');
+    if (!b) return;
+    const mid = FX.machineId, st = fxState();
+    const a = b.dataset.fxa;
+    if (a === 'close') closeFiles();
+    else if (a === 'up' && st.root) fxSetRoot(pparent(st.root));
+    else if (a === 'home') fxSetRoot('~');
+    else if (a === 'refresh' && st.root) fxRefresh(mid, null);
+    else if (a === 'mkdir' && st.root) fxNewFolder(mid, st.root);
+    else if (a === 'upload' && st.root) { const r = b.getBoundingClientRect(); showMenu(r.left, r.bottom + 4, [{ label: 'Upload files…', icon: I.upload, run: () => pickAndUpload(mid, st.root, 'files') }, { label: 'Upload a folder…', icon: I.folder, run: () => pickAndUpload(mid, st.root, 'folder') }]); }
+  });
+  $('#files-hidden').addEventListener('change', (e) => { FX.hidden = e.target.checked; renderFiles(); });
+  $('#btn-files').addEventListener('click', toggleFiles);
 
   // ---------------------------------------------------------------- global wiring
   function onAppClick(e) {
