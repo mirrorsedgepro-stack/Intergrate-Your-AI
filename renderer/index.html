@@ -20,6 +20,7 @@
       <div id="tabs" class="tabs"></div>
       <div class="title-actions">
         <button class="icon-btn" id="btn-team" title="Team chat (Ctrl+Shift+M)"><svg viewBox="0 0 24 24"><path d="M4 5.5h16v10H9l-5 4z"/><path d="M8 9.5h8M8 12.5h5"/></svg><span id="team-badge" class="badge" hidden></span></button>
+        <button class="icon-btn" id="btn-files" title="Files on an SSH machine: browse, drop to upload (Ctrl+Shift+E)"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 11v5M9.5 13.5L12 11l2.5 2.5"/></svg></button>
         <button class="icon-btn" id="btn-fleet" title="Fleet: every agent (Ctrl+Shift+A)"><svg viewBox="0 0 24 24"><path d="M3.5 13.5l3-8h11l3 8v5h-17zM3.5 13.5h5l1.2 2.5h4.6l1.2-2.5h5"/></svg><span id="fleet-badge" class="badge" hidden></span></button>
         <button class="icon-btn" id="btn-share" title="Share machines over Tailscale"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><circle cx="17" cy="9" r="2.4"/><path d="M15.5 14.2c2.6.1 4.4 1.7 5 4.8"/></svg></button>
         <button class="icon-btn" id="btn-workspaces" title="Workspaces (Ctrl+Shift+O)"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M12 3v18M3 12h9"/></svg></button>
@@ -48,6 +49,20 @@
         <div id="team-people" class="team-people"></div>
         <div id="team-msgs" class="team-msgs"></div>
         <div class="team-compose"><textarea id="team-input" rows="2" placeholder="Message the team · @name to ping · /status to set yours"></textarea><button class="btn primary sm" id="team-send">Send</button></div>
+      </aside>
+      <aside id="files" class="team files" hidden>
+        <div class="team-head"><b>Files</b><span id="files-dot" class="dot"></span><select id="files-host" title="Machine"></select><span class="spacer"></span><button class="icon-btn" data-fxa="close" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="files-bar">
+          <button class="icon-btn" data-fxa="up" title="Up one folder"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
+          <button class="icon-btn" data-fxa="home" title="Home folder"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/></svg></button>
+          <input id="files-path" spellcheck="false" placeholder="~/path · Enter to open" title="Top folder. Type a path and press Enter">
+          <button class="icon-btn" data-fxa="refresh" title="Refresh"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.6-4.5M4 4v4h4M4 13a8 8 0 0 0 14.6 4.5M20 20v-4h-4"/></svg></button>
+          <button class="icon-btn" data-fxa="mkdir" title="New folder"><svg viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2.5h7.5A2.5 2.5 0 0 1 21 10v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 11v5M9.5 13.5h5"/></svg></button>
+          <button class="icon-btn" data-fxa="upload" title="Upload files or a folder…"><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4"/></svg></button>
+        </div>
+        <div id="files-tree" class="files-tree" tabindex="-1"></div>
+        <div id="files-jobs" class="files-jobs" hidden></div>
+        <div class="files-foot"><span id="files-drop-hint" class="hint">Drop files or folders onto a folder to upload</span><span class="spacer"></span><label class="check"><input type="checkbox" id="files-hidden"><span>Hidden</span></label></div>
       </aside>
       <section id="composer" class="composer" hidden>
         <div class="composer-head">

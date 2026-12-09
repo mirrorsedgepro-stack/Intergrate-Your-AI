@@ -81,6 +81,13 @@ contextBridge.exposeInMainWorld('nexus', {
   tunnelOpen: (args) => ipcRenderer.invoke('tunnel:open', args),
   tunnelClose: (id) => ipcRenderer.invoke('tunnel:close', id),
   tunnelList: () => ipcRenderer.invoke('tunnel:list'),
+  filesList: (machineId, dir) => ipcRenderer.invoke('files:list', machineId, dir),
+  filesMkdir: (machineId, dir, name) => ipcRenderer.invoke('files:mkdir', machineId, dir, name),
+  // Same rule as uploadFiles: only paths from a real drop or the picker reach the main process.
+  filesUpload: (machineId, dir, paths, conflict, jobId) => ipcRenderer.invoke('files:upload', machineId, dir, (paths || []).filter((p) => dropped.has(p)), conflict, jobId),
+  filesCancel: (jobId) => ipcRenderer.invoke('files:cancel', jobId),
+  filesPick: async (kind) => { const r = await ipcRenderer.invoke('files:pick', kind); for (const p of (r && r.paths) || []) dropped.add(p); return r; },
+  onFilesProgress: on('files:progress'),
   usbOpen: (machineId) => ipcRenderer.invoke('usb:open', machineId),
   usbClose: (machineId) => ipcRenderer.invoke('usb:close', machineId),
   usbList: () => ipcRenderer.invoke('usb:list'),

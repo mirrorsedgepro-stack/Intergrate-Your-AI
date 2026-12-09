@@ -558,3 +558,46 @@ kbd { border-radius: 4px; border-bottom-width: 1px; }
 #replay-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; margin: 0; font-size: 13px; pointer-events: none; }
 #btn-fleet .badge { position: absolute; top: 1px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: var(--warn); color: #171717; font: 700 9.5px/15px var(--ui); text-align: center; }
 #btn-team .badge { background: #e5e5e5; color: #171717; }
+
+/* ---------- Files panel (SSH machines: browse, drop to upload) ---------- */
+body.files-open .panes { right: 352px; }
+body.files-open .composer { left: calc(50% - 176px); }
+.files .team-head { gap: 8px; }
+.files #files-host { min-width: 0; max-width: 170px; height: 26px; border-radius: 7px; border: 0; outline: 0; padding: 0 6px; background: var(--bg-2); color: var(--text); font: 500 12px var(--ui); box-shadow: inset 0 0 0 1px var(--line-2); }
+.files-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.files-bar .icon-btn { width: 26px; height: 26px; flex: none; }
+.files-bar svg { width: 15px; height: 15px; }
+#files-path { flex: 1; min-width: 0; height: 26px; margin: 0 4px; border: 0; outline: 0; border-radius: 7px; padding: 0 8px; background: var(--term-bg); color: var(--text); font: 11.5px var(--mono); box-shadow: inset 0 0 0 1px var(--line); }
+#files-path:focus { box-shadow: inset 0 0 0 1px rgba(187,154,247,.45); }
+.files-tree { flex: 1; overflow: auto; padding: 6px 4px 10px; outline: 0; border-radius: 0 0 var(--radius) var(--radius); transition: background .12s, box-shadow .12s; }
+.files-tree.drop { background: rgba(187,154,247,.06); box-shadow: inset 0 0 0 2px rgba(187,154,247,.5); }
+.fr { display: flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px 0 calc(4px + var(--d, 0) * 14px); border-radius: 6px; color: var(--text-2); font-size: 12.5px; cursor: default; user-select: none; white-space: nowrap; }
+.fr:hover { background: var(--panel-2); color: var(--text); }
+.fr.sel { background: var(--panel-3); color: var(--text); }
+.fr.drop { background: rgba(187,154,247,.18); color: var(--text); box-shadow: inset 0 0 0 1px rgba(187,154,247,.65); }
+.fr .tw { width: 14px; flex: none; display: grid; place-items: center; color: var(--text-3); }
+.fr .tw svg { width: 12px; height: 12px; transition: transform .12s; }
+.fr.open .tw svg { transform: rotate(90deg); }
+.fr .fi { width: 16px; flex: none; display: grid; place-items: center; }
+.fr .fi svg { width: 15px; height: 15px; }
+.fr.d .fi { color: var(--brand-1); }
+.fr.f .fi { color: var(--text-3); }
+.fr .fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fr .fn.ln { font-style: italic; }
+.fr .fs { flex: none; font: 10.5px var(--mono); color: var(--text-3); }
+.fr.note { color: var(--text-3); font-size: 11.5px; padding-left: calc(22px + var(--d, 0) * 14px); }
+.fr.note.bad { color: #f3a6b4; white-space: normal; height: auto; padding-top: 4px; padding-bottom: 4px; }
+.files-empty { padding: 28px 16px; text-align: center; color: var(--text-2); font-size: 12.5px; line-height: 2; }
+.files-jobs { border-top: 1px solid var(--line); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; max-height: 30%; overflow-y: auto; }
+.fj-top { display: flex; align-items: center; gap: 6px; }
+.fj-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.fj-top .icon-btn { width: 22px; height: 22px; }
+.fj-top svg { width: 12px; height: 12px; }
+.fj-bar { height: 4px; margin: 5px 0 3px; border-radius: 3px; background: var(--bg-2); overflow: hidden; }
+.fj-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--brand-1), var(--brand-2)); transition: width .2s; }
+.fj.done .fj-bar i { background: var(--ok); }
+.fj.error .fj-bar i, .fj.cancelled .fj-bar i { background: var(--warn); }
+.fj-sub { font: 10.5px var(--mono); color: var(--text-3); }
+.fj.error .fj-sub { color: #f3a6b4; font-family: var(--ui); }
+.files-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 11px; }
+.files-foot .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
