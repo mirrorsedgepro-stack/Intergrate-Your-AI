@@ -7,7 +7,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node --test \"test/**/*.test.js\"",
+    "test": "node --test --test-timeout=120000 \"test/**/*.test.js\"",
     "dist": "electron-builder",
     "release": "electron-builder --publish always"
   },

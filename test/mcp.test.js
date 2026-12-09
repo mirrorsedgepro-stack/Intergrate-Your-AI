@@ -10,7 +10,7 @@ test('plain strips terminal escapes', () => {
   assert.strictEqual(plain('\x1b[32mok\x1b[0m\r\n\x1b]0;title\x07done'), 'ok\ndone');
 });
 
-test('MCP server: token-gated JSON-RPC over loopback, tools work through the stdio bridge', async () => {
+test('MCP server: token-gated JSON-RPC over loopback, tools work through the stdio bridge', { timeout: 60000 }, async () => {
   const sent = [];
   const srv = new McpServer({
     version: '9.9.9',
@@ -29,7 +29,19 @@ test('MCP server: token-gated JSON-RPC over loopback, tools work through the std
   const bridge = spawn(process.execPath, [path.join(__dirname, '..', 'scripts', 'nexus-mcp.js')], { stdio: ['pipe', 'pipe', 'pipe'] });
   const replies = [];
   let buf = '';
-  const got = (n) => new Promise((resolve) => { const tick = () => (replies.length >= n ? resolve() : setTimeout(tick, 20)); tick(); });
+  // Waits for n replies, but never past 20 s: a lost reply fails the test instead of hanging the run (the 2.4.0 macOS
+  // release job sat here for six hours until GitHub cancelled it).
+  const got = (n) => new Promise((resolve, reject) => {
+    const until = Date.now() + 20000;
+    const tick = () => {
+      if (replies.length >= n) return resolve();
+      if (Date.now() > until) return reject(new Error(`only ${replies.length} of ${n} replies from the bridge; stderr: ${errBuf.slice(-500)}`));
+      setTimeout(tick, 20);
+    };
+    tick();
+  });
+  let errBuf = '';
+  bridge.stderr.on('data', (d) => { errBuf += d; });
   bridge.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { replies.push(JSON.parse(buf.slice(0, i))); buf = buf.slice(i + 1); } });
   const call = (id, method, params) => bridge.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   call(1, 'initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 't', version: '0' } });
