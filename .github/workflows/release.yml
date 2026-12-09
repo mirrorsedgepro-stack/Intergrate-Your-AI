@@ -72,6 +72,7 @@ jobs:
           - os: ubuntu-24.04-arm
             args: --linux --arm64
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -82,6 +83,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        timeout-minutes: 15
       # Code signing is used when its secrets exist, so updates and SmartScreen/Gatekeeper can verify the publisher.
       # Without them the build stays unsigned, as before. Secrets: WIN_CSC_LINK + WIN_CSC_KEY_PASSWORD (Windows .pfx,
       # base64), MAC_CSC_LINK + MAC_CSC_KEY_PASSWORD (Developer ID .p12, base64), APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD
