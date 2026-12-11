@@ -12,7 +12,7 @@
     "release": "electron-builder --publish always"
   },
   "dependencies": {
-    "@fontsource/inter": "^5.3.0",
+    "@fontsource/inter": "^5.3.1",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/addon-search": "^0.16.0",
