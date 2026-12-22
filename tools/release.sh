@@ -3,6 +3,7 @@
 #
 #   tools/release.sh             build every installer into dist/, scan, write SHA256SUMS.txt
 #   tools/release.sh --publish   the same, then create the GitHub release v<version> and upload everything
+#   tools/release.sh --publish --no-build     publish what a previous run left in dist/ (after trying it by hand)
 #   RELEASE_NOTES=notes.md tools/release.sh --publish     adds that text to the release notes
 #
 # Builds: Windows installer (x64), macOS zips (arm64, x64), Linux .deb (x86_64, arm64). The version is the one in
@@ -21,9 +22,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-PUBLISH=0; STRICT=0; TESTS=1
+PUBLISH=0; STRICT=0; TESTS=1; BUILD=1
 for a in "$@"; do case "$a" in
-  --publish) PUBLISH=1 ;; --strict) STRICT=1 ;; --skip-tests) TESTS=0 ;;
+  --publish) PUBLISH=1 ;; --strict) STRICT=1 ;; --skip-tests) TESTS=0 ;; --no-build) BUILD=0 ;;
   *) echo "unknown option: $a" >&2; exit 2 ;;
 esac; done
 
@@ -47,6 +48,7 @@ if [ "$PUBLISH" = 1 ]; then
   if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then echo "$TAG is already released." >&2; exit 1; fi
 fi
 
+if [ "$BUILD" = 1 ]; then
 say "Nexus $VERSION: install and test"
 npm ci
 if [ "$TESTS" = 1 ]; then
@@ -59,7 +61,7 @@ fi
 STASH=$(mktemp -d)
 PTY=node_modules/node-pty/build; SSHC=node_modules/ssh2/lib/protocol/crypto/build; CPUF=node_modules/cpu-features/build
 natives_out()  { local d; for d in "$PTY" "$SSHC" "$CPUF"; do [ -d "$d" ] && { mkdir -p "$STASH/$d"; rmdir "$STASH/$d"; mv "$d" "$STASH/$d"; }; done; true; }
-natives_back() { local d; for d in "$PTY" "$SSHC" "$CPUF"; do rm -rf "$d"; [ -d "$STASH/$d" ] && mv "$STASH/$d" "$d"; done; true; }
+natives_back() { local d; for d in "$PTY" "$SSHC" "$CPUF"; do [ -d "$STASH/$d" ] && { rm -rf "$d"; mv "$STASH/$d" "$d"; }; done; true; }
 trap 'natives_back; rm -rf "$STASH"' EXIT
 
 rm -rf dist
@@ -67,15 +69,17 @@ say "Linux x86_64 (.deb)"
 eb --linux deb --x64
 
 say "Linux arm64 (.deb)"
-if command -v aarch64-linux-gnu-g++ >/dev/null; then
+# node-gyp as shipped inside npm (it is not on the PATH).
+NODE_GYP="$(dirname "$(readlink -f "$(command -v npm)")")/../node_modules/node-gyp/bin/node-gyp.js"
+if command -v aarch64-linux-gnu-g++ >/dev/null && [ -f "$NODE_GYP" ]; then
   ARM=$(mktemp -d); cp -r node_modules/node-pty "$ARM/node-pty"; rm -rf "$ARM/node-pty/build"
   ( cd "$ARM/node-pty" && NODE_PATH="$OLDPWD/node_modules" CC=aarch64-linux-gnu-gcc CXX=aarch64-linux-gnu-g++ AR=aarch64-linux-gnu-ar LINK=aarch64-linux-gnu-g++ \
-      node "$(npm root -g)/npm/node_modules/node-gyp/bin/node-gyp.js" rebuild --arch=arm64 >"$ARM/build.log" 2>&1 ) || { cat "$ARM/build.log"; exit 1; }
+      node "$NODE_GYP" rebuild --arch=arm64 >"$ARM/build.log" 2>&1 ) || { cat "$ARM/build.log"; exit 1; }
   natives_out
   mkdir -p "$PTY/Release"; cp "$ARM/node-pty/build/Release/pty.node" "$PTY/Release/"
   eb --linux deb --arm64
   rm -rf "$PTY" "$ARM"; natives_back
-else miss "Linux arm64 (no aarch64-linux-gnu-g++)"; fi
+else miss "Linux arm64 (no aarch64-linux-gnu-g++, or npm's node-gyp was not found)"; fi
 
 say "Windows (installer)"
 if command -v wine >/dev/null && [ -e /usr/lib/i386-linux-gnu/wine ] || [ "$(uname -o 2>/dev/null)" = Msys ]; then
@@ -87,9 +91,12 @@ if command -v rcodesign >/dev/null || [ "$(uname)" = Darwin ]; then
   natives_out; eb --mac zip --arm64 --x64; natives_back
 else miss "macOS (no rcodesign for the ad-hoc signature)"; fi
 
+fi # BUILD
+
 say "Checks"
+ls dist/latest.yml >/dev/null 2>&1 && grep -q "^version: $VERSION\$" dist/latest.yml || echo "  ! dist/ has no Windows installer for $VERSION"
 cd dist
-FILES=$(ls Nexus-*.deb Nexus-*.zip Nexus-Setup-*.exe 2>/dev/null || true)
+FILES=$(ls Nexus-"$VERSION"-*.deb Nexus-"$VERSION"-*.zip Nexus-Setup-"$VERSION".exe 2>/dev/null || true)
 [ -n "$FILES" ] || { echo "nothing was built" >&2; exit 1; }
 SCAN="ClamAV: not run (clamscan or its signatures are not installed here)"
 if command -v clamscan >/dev/null && ls /var/lib/clamav/*.c[lv]d >/dev/null 2>&1; then

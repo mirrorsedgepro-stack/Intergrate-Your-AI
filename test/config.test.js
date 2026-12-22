@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readFrom, writeTo, DEFAULTS } = require('../lib/config');
+const { readFrom, writeTo, replace, DEFAULTS } = require('../lib/config');
 
 const tmp = () => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-cfg-')), 'config.json');
 const mine = () => ({ ...JSON.parse(JSON.stringify(DEFAULTS)), machines: [{ id: 'spark', name: 'Spark', type: 'ssh', host: '10.0.0.5' }] });
@@ -49,4 +49,19 @@ test('config: a damaged file with no backup falls back to defaults but is still 
   assert.strictEqual(r.recovered.from, 'defaults');
   assert.strictEqual(fs.readFileSync(r.recovered.kept, 'utf8'), 'not json at all');
   for (const bad of ['[]', 'null', '42', '']) { fs.writeFileSync(f, bad); assert.ok(readFrom(f).recovered, `"${bad}" is not a settings file`); }
+});
+
+test('config: a rename refused while another program holds the file is retried, then copied over', () => {
+  const f = tmp();
+  fs.writeFileSync(f, 'old'); fs.writeFileSync(`${f}.tmp`, 'new');
+  let calls = 0;
+  const busy = (n) => (a, b) => { if (++calls <= n) throw Object.assign(new Error('busy'), { code: 'EPERM' }); fs.renameSync(a, b); };
+  replace(`${f}.tmp`, f, busy(2));
+  assert.strictEqual(calls, 3);
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), 'new');
+  fs.writeFileSync(`${f}.tmp`, 'newer'); calls = 0;
+  replace(`${f}.tmp`, f, busy(99));
+  assert.strictEqual(fs.readFileSync(f, 'utf8'), 'newer');
+  assert.ok(!fs.existsSync(`${f}.tmp`));
+  assert.throws(() => replace(`${f}.missing`, f), { code: 'ENOENT' });
 });
