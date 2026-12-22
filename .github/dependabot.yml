@@ -1,12 +1,12 @@
-# Keeps the SHA-pinned GitHub Actions (and npm dependencies) up to date with reviewed PRs.
+# Weekly pull requests for npm dependencies. The GitHub Actions workflows are manual-only (releases are built with
+# tools/release.sh), so their pinned actions are no longer tracked here.
 version: 2
 updates:
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      all:
+        patterns: ["*"]

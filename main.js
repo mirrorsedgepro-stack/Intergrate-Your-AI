@@ -16,6 +16,7 @@ const { Tunnel } = require('./lib/tunnel');
 const { UsbDrop } = require('./lib/usbdrop');
 const { RemoteFs } = require('./lib/remotefs');
 const { McpServer } = require('./lib/mcp');
+const log = require('./lib/log');
 
 if (!app.requestSingleInstanceLock()) app.quit();
 app.setAppUserModelId('com.nexus.terminal');
@@ -25,6 +26,22 @@ const SCRIPTS_DIR = path.join(__dirname, 'scripts').replace(`app.asar${path.sep}
 const ICON = path.join(__dirname, 'assets', 'icon.png');
 
 let win = null;
+
+// ---- diagnostics ----
+// Nothing fails silently: errors nobody is waiting on go to the log (Settings -> Open log file) and the app keeps running.
+log.init(path.join(app.getPath('userData'), 'logs'));
+log.info(`Nexus ${app.getVersion()} starting (${process.platform} ${process.arch}, Electron ${process.versions.electron})`);
+let lastCrashNote = 0;
+function crashed(what, err) {
+  log.error(what, err);
+  if (Date.now() - lastCrashNote < 60000) return; // one notice a minute is enough
+  lastCrashNote = Date.now();
+  try { send('app:problem', `Something went wrong inside Nexus (${String((err && err.message) || err).slice(0, 160)}). Details are in the log.`); } catch { /* no window yet */ }
+}
+process.on('uncaughtException', (err) => crashed('uncaught exception:', err));
+process.on('unhandledRejection', (err) => crashed('unhandled rejection:', err));
+app.on('render-process-gone', (_e, _wc, d) => log.error(`window process gone: ${d.reason} (exit ${d.exitCode})`));
+app.on('child-process-gone', (_e, d) => log.error(`${d.type} process gone: ${d.reason} (exit ${d.exitCode})${d.name ? ` ${d.name}` : ''}`));
 
 // ---- security helpers ----
 // Only web links leave the app. Anything else (file:, smb:, ms-*, custom protocol handlers) is a classic Electron
@@ -118,6 +135,7 @@ function getMachine(id) {
     });
     m.on('status', (status, error, route) => {
       send('machine:status', id, status, error, route);
+      if (error) log.warn(`machine "${(machineCfg(id) || {}).name || id}" ${status}: ${error}`);
       if (status === 'online' && hub && hub.machineId === id && !hub.ch.stream) startHub(id).catch(() => {});
     });
     machines.set(id, m);
@@ -195,13 +213,14 @@ function setupUpdates() {
   // stage code silently: announce the version and let the user choose to download it, so an unexpected release is
   // visible before it is installed. Offline mode (Settings) skips the check entirely.
   autoUpdater.autoDownload = false;
-  autoUpdater.on('update-available', (info) => send('update:available', { version: info.version, url: `https://github.com/mirrorsedgepro-stack/Intergrate-Your-AI/releases/tag/v${info.version}`, download: true }));
+  autoUpdater.on('update-available', (info) => { log.info(`update available: ${info.version}`); send('update:available', { version: info.version, url: `https://github.com/mirrorsedgepro-stack/Intergrate-Your-AI/releases/tag/v${info.version}`, download: true }); });
   autoUpdater.on('update-downloaded', (info) => send('update:ready', info.version));
-  autoUpdater.on('error', () => {});
-  const check = () => { if (!config.load().offline) autoUpdater.checkForUpdates().catch(() => {}); };
+  autoUpdater.logger = null;
+  autoUpdater.on('error', (err) => log.warn('update:', err));
+  const check = () => { if (!config.load().offline) autoUpdater.checkForUpdates().catch((err) => log.warn('update check:', err)); };
   setTimeout(check, 8000);
   setInterval(check, 6 * 60 * 60 * 1000);
-  ipcMain.on('update:download', () => autoUpdater.downloadUpdate().catch(() => {}));
+  ipcMain.on('update:download', () => autoUpdater.downloadUpdate().catch((err) => { log.warn('update download:', err); send('app:problem', 'The update could not be downloaded. Details are in the log.'); }));
   ipcMain.on('update:install', () => autoUpdater.quitAndInstall());
 }
 
@@ -272,7 +291,17 @@ ipcMain.handle('config:get', () => publicConfig());
 ipcMain.on('app:hello', () => {
   for (const s of sessions.values()) { try { s.close(); } catch {} }
   sessions.clear();
+  // Started from a damaged config.json: say so once, and where the damaged file was kept.
+  const rec = config.wasRecovered();
+  if (rec && !recoveryTold) {
+    recoveryTold = true;
+    log.warn(`config.json could not be read; kept as ${rec.kept}; continued from ${rec.from}`);
+    setTimeout(() => send('app:problem', rec.from === 'backup'
+      ? 'Your settings file was damaged. Nexus restored the last good copy and kept the damaged file beside it.'
+      : 'Your settings file was damaged and there was no backup, so Nexus started with default settings. The damaged file was kept beside it.'), 1500);
+  }
 });
+let recoveryTold = false;
 ipcMain.handle('config:save', (_e, cfg) => {
   const prev = config.load();
   config.save({ ...cfg, machines: withSecrets(cfg.machines, prev.machines), knownHosts: prev.knownHosts, window: prev.window, tailscale: prev.tailscale, usbDrops: prev.usbDrops });
@@ -299,6 +328,7 @@ ipcMain.handle('config:patch', (_e, patch) => {
   return true;
 });
 ipcMain.handle('app:open-config', () => shell.openPath(config.file()));
+ipcMain.handle('app:open-log', () => { const f = log.path(); if (!f) return false; if (!fs.existsSync(f)) log.info('log opened'); return shell.openPath(f); });
 ipcMain.handle('app:info', () => ({ version: app.getVersion(), packaged: app.isPackaged }));
 ipcMain.on('app:devtools', () => win && win.webContents.toggleDevTools());
 ipcMain.on('app:reload', () => win && win.webContents.reloadIgnoringCache());

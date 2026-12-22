@@ -6,11 +6,10 @@ name: Release
 # They are uploaded to a draft release, scanned (Microsoft Defender blocks; ClamAV is reported), and the release is
 # published only if the blocking scan is clean.
 # Installed copies of Nexus then pick it up automatically.
+# Manual only since 2.5.1: releases are built and published with tools/release.sh. Kept so a release can still be
+# built on GitHub's runners (Actions tab -> Release -> Run workflow, on main) when that is wanted.
 on:
-  push:
-    tags: ['v*']
-    branches: [main]
-    paths: [package.json, .github/workflows/release.yml]
+  workflow_dispatch:
 
 permissions:
   contents: write

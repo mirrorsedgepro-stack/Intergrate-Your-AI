@@ -1,9 +1,9 @@
 name: CI
 
+# Manual only: releases and their tests are run on the maintainer's machine (tools/release.sh). Start this from the
+# Actions tab when a run on Windows, macOS and Linux runners is wanted.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:

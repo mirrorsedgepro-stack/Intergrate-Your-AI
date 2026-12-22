@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('nexus', {
   saveConfig: (cfg) => ipcRenderer.invoke('config:save', cfg),
   patchConfig: (patch) => ipcRenderer.invoke('config:patch', patch),
   openConfig: () => ipcRenderer.invoke('app:open-config'),
+  openLog: () => ipcRenderer.invoke('app:open-log'),
   appInfo: () => ipcRenderer.invoke('app:info'),
   devtools: () => ipcRenderer.send('app:devtools'),
   reload: () => ipcRenderer.send('app:reload'),
@@ -113,4 +114,5 @@ contextBridge.exposeInMainWorld('nexus', {
   onHostAsk: on('auth:host'),
   onUpdateReady: on('update:ready'),
   onUpdateAvailable: on('update:available'),
+  onProblem: on('app:problem'),
 });
