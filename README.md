@@ -197,20 +197,38 @@ npm test        # unit tests, plus the SSH layer end to end against an in-proces
 npm run dist    # build dist/Nexus-Setup-<version>.exe
 ```
 
-CI runs the tests on Windows, macOS and Linux on every push and builds the installers (unsigned, not published): a pull
-request's installers can be downloaded from its CI run to try before merging. To publish a release, bump `version` in
-`package.json` and push it to main (or push a matching tag). The Release workflow builds the Windows, macOS and Linux
-installers into a **draft** release, then `verify-and-publish.yml` scans them: **Microsoft Defender** (Windows installer)
-must be clean, and ClamAV ([hugoalh/scan-virus-ghaction](https://github.com/hugoalh/scan-virus-ghaction)) runs as a
-reported check. Only then is the release published, with the scan results and SHA-256 checksums in its notes.
-`scan-diagnose.yml` and `virustotal.yml` are manual checks that publish nothing.
+`npm test` also starts the real window (`test/renderer.test.js`) and checks that it loads without errors, that the
+panels open and close, and that every control has a name for screen readers. On Linux without a display it is skipped:
+use `xvfb-run -a npm test`.
 
-**Code signing (optional):** add repository secrets and the Release workflow signs automatically; without them builds
-stay unsigned. Windows: `WIN_CSC_LINK` (base64 .pfx) + `WIN_CSC_KEY_PASSWORD`. macOS: `MAC_CSC_LINK` (base64 Developer ID
-.p12) + `MAC_CSC_KEY_PASSWORD`, plus `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`, `APPLE_TEAM_ID` for notarization.
-(New Windows OV/EV certificates are issued on hardware tokens or cloud HSMs; for those, configure electron-builder's
-`win.azureSignOptions` or a custom `win.sign` instead of a .pfx.) Workflow actions are pinned to commit SHAs and kept
-current by Dependabot.
+### Releasing
+
+Releases are built and published from one Linux machine (or WSL), not by GitHub Actions:
+
+```
+# bump "version" in package.json, commit, push to main, then:
+tools/release.sh             # test, build every installer into dist/, write SHA256SUMS.txt
+tools/release.sh --publish   # the same, then create the GitHub release and upload everything
+```
+
+It builds the Windows installer (through Wine), the macOS zips (ad-hoc signed with `rcodesign`) and the Linux packages
+for x86_64 and arm64, scans them with ClamAV when it is installed, and uploads them with the `latest*.yml` files that
+installed copies of Nexus read to find an update. The tools it needs are listed at the top of the script; a target
+whose tool is missing is skipped. The release is created as a draft and only made public once every file is uploaded.
+
+The workflows in `.github/workflows` still exist but only run when started by hand from the Actions tab.
+
+**Code signing (optional):** the builds are unsigned. To sign the Windows installer, build it on a Windows machine that
+holds the certificate (`npm run dist`, with electron-builder's `win.azureSignOptions` or `win.sign` configured: new
+OV/EV certificates live on hardware tokens or cloud HSMs). To sign for macOS, build on a Mac with a Developer ID and
+remove `"identity": null` from `package.json`.
+
+### Diagnostics
+
+Nexus keeps a small log of problems it ran into (failed updates, connection errors, crashes): Settings → **Open log
+file** (`logs/nexus.log` beside `config.json`, 1 MB, the previous one kept). It holds no terminal output or keystrokes.
+`config.json` is written through a temporary file with the previous copy kept as `config.json.bak`; if it is ever
+unreadable, Nexus keeps the damaged file as `config.bad-<time>.json` and starts from the backup.
 
 ## Credits
 

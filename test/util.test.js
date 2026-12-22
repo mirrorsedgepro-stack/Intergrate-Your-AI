@@ -69,3 +69,14 @@ test('fleet: how a session looks, and sessions that are not open judged by their
   assert.strictEqual(detachedLook(st('Stop', 100000), 300000, now).look, 'idle');
   assert.deepStrictEqual(detachedLook(null, 999000, now), { look: 'working', text: '' });
 });
+
+test('accessibleName: a tooltip becomes a short name without the shortcut', () => {
+  const { accessibleName } = require('../renderer/util');
+  assert.strictEqual(accessibleName('Team chat (Ctrl+Shift+M)'), 'Team chat');
+  assert.strictEqual(accessibleName('Fleet: every agent (Ctrl+Shift+A)'), 'Fleet');
+  assert.strictEqual(accessibleName('Close (Esc)'), 'Close');
+  assert.strictEqual(accessibleName('Upload files or a folder…'), 'Upload files or a folder');
+  assert.strictEqual(accessibleName('Top folder. Type a path and press Enter'), 'Top folder');
+  assert.strictEqual(accessibleName('~/path · Enter to open'), '~/path · Enter to open');
+  assert.strictEqual(accessibleName(''), '');
+});

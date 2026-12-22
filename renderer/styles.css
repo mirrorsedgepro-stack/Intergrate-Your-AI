@@ -602,3 +602,8 @@ body.files-open .composer { left: calc(50% - 176px); }
 .files-foot { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 11px; }
 .files-foot .hint { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .fj-top .btn.sm { height: 22px; padding: 0 8px; font-size: 11px; flex: none; }
+
+/* Keyboard focus is visible on everything that can take it, not only buttons and fields. */
+.ci:focus-visible, .p-item:focus-visible, .tab:focus-visible, .foot-btn:focus-visible, .layout-switch button:focus-visible, select:focus-visible { outline: 2px solid color-mix(in srgb, var(--ring) 60%, transparent); outline-offset: 1px; }
+/* Respect "reduce motion" in the OS. */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; } }

@@ -22,6 +22,15 @@
     new MutationObserver((muts) => { for (const m of muts) for (const n of m.addedNodes) if (n.nodeType === 1) fix(n); })
       .observe(document.body, { childList: true, subtree: true });
   }
+  // Accessibility: icon buttons get their name from their tooltip, and what is drawn later (menus, tabs, palette
+  // rows, dialogs) gets its role as it appears.
+  window.NexusUtil.annotate(document.body);
+  new MutationObserver((muts) => {
+    for (const m of muts) {
+      if (m.type === 'childList') { for (const n of m.addedNodes) if (n.nodeType === 1) window.NexusUtil.annotate(n); }
+      else if (m.target.nodeType === 1 && m.target.matches('.p-item, #tabs .tab')) m.target.setAttribute('aria-selected', m.target.classList.contains('sel') || m.target.classList.contains('active') ? 'true' : 'false');
+    }
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
   const $ = (s, r = document) => r.querySelector(s);
   const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const now = () => Date.now();
@@ -1195,6 +1204,7 @@
   });
   api.onMcpClose(({ id, kill }) => { const s = S.byPid.get(id); if (s) closeSession(s.id, { kill: !!kill }); });
 
+  api.onProblem((msg) => toast(msg, 'warn', 9000, { label: 'Open log', run: () => api.openLog() }));
   api.onUpdateAvailable(({ version, url, download }) => {
     // Windows/Linux: the updater can fetch it (after you say so). macOS: open the release page.
     const run = download ? () => { api.downloadUpdate(); toast(`Downloading Nexus ${version}…`, 'ok', 4000); } : () => window.open(url);
@@ -1983,6 +1993,7 @@
   $('#settings').addEventListener('click', (e) => { if (e.target.closest('[data-close]') || e.target.id === 'settings') closeSettings(); });
   $('#settings').close = closeSettings;
   $('#settings-open-file').addEventListener('click', () => api.openConfig());
+  $('#settings-open-log').addEventListener('click', () => api.openLog());
   $('#btn-settings').addEventListener('click', openSettings);
 
   // ---------------------------------------------------------------- Tailscale sharing

@@ -114,5 +114,36 @@
     return s.why || '';
   }
 
-  return { fuzzy, mentions, isExeTitle, parseClaim, claimsOn, asks, lookOf, detachedLook, LOOK_LABEL, whyOf };
+  // The name a screen reader says for a control that only shows an icon, from its tooltip: the first sentence,
+  // without the shortcut in brackets. "Team chat (Ctrl+Shift+M)" -> "Team chat".
+  function accessibleName(title) {
+    let t = String(title || '').replace(/\s*\((?:Ctrl|Cmd|Alt|Shift|Esc|Enter|F\d|⌘|⌥)[^)]*\)/g, '').trim();
+    const cut = t.search(/[:.](\s|$)/);
+    if (cut > 2) t = t.slice(0, cut);
+    return t.replace(/[\s….]+$/, '').trim();
+  }
+
+  // Roles and names for what the app draws after load (menus, tabs, palette rows, icon buttons). `root` is an element
+  // that was just added; only attributes that are missing are set, so markup that names itself wins.
+  const A11Y_ROLES = [['.ci', 'menuitem'], ['.p-item', 'option'], ['#tabs .tab', 'tab'], ['.toast', 'status'], ['.overlay', 'dialog']];
+  function annotate(root) {
+    if (!root || !root.querySelectorAll) return;
+    const all = (sel) => [...(root.matches && root.matches(sel) ? [root] : []), ...root.querySelectorAll(sel)];
+    for (const svg of all('svg')) if (!svg.hasAttribute('aria-hidden') && !svg.hasAttribute('aria-label')) { svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('focusable', 'false'); }
+    for (const [sel, role] of A11Y_ROLES) for (const el of all(sel)) if (!el.hasAttribute('role')) el.setAttribute('role', role);
+    for (const el of all('.overlay')) if (!el.hasAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
+    for (const el of all('.p-item, #tabs .tab')) el.setAttribute('aria-selected', el.classList.contains('sel') || el.classList.contains('active') ? 'true' : 'false');
+    for (const el of all('button, [role="button"], input, select, textarea')) {
+      if (el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')) continue;
+      const tag = el.tagName;
+      if ((tag === 'BUTTON' || el.getAttribute('role') === 'button') && (el.textContent || '').trim()) continue; // its text is its name
+      if (tag !== 'BUTTON' && el.closest && el.closest('label')) continue;                                       // named by its label
+      // Settings rows are <div class="field"><label>Port</label><input></div>: the label beside a field names it.
+      const beside = el.parentElement && [...el.parentElement.children].find((c) => c.tagName === 'LABEL' && c !== el);
+      const name = (beside && beside.textContent.trim()) || accessibleName(el.getAttribute('title')) || accessibleName(el.getAttribute('placeholder')) || (el.dataset && accessibleName(el.dataset.tip));
+      if (name) el.setAttribute('aria-label', name);
+    }
+  }
+
+  return { fuzzy, mentions, isExeTitle, parseClaim, claimsOn, asks, lookOf, detachedLook, LOOK_LABEL, whyOf, accessibleName, annotate };
 });
